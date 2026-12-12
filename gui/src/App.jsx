@@ -33,6 +33,11 @@ import {
   Eye,
   Smile,
   Zap,
+  ArrowUp,
+  ArrowDown,
+  Scale,
+  Check,
+  Filter,
 } from "lucide-react";
 
 import {
@@ -53,6 +58,7 @@ import {
   deleteTask,
   fetchLadders,
   createLadder,
+  buildLadder,
   addLadderStep,
   practiceLadderStep,
   deleteLadder,
@@ -70,6 +76,8 @@ import {
   fetchBackup,
   restoreBackup,
   triggerSync,
+  seedDemoData,
+  clearAllData,
 } from "./api";
 
 export default function App() {
@@ -147,6 +155,27 @@ export default function App() {
       showNotification("Sync failed: " + err.message);
     } finally {
       setIsSyncing(false);
+    }
+  };
+
+  const handleSeedDemo = async () => {
+    try {
+      await seedDemoData();
+      showNotification("Clinical sample data loaded successfully! Explore records, experiments & ladders.");
+      reloadData();
+    } catch (err) {
+      showNotification("Failed to load sample data: " + err.message);
+    }
+  };
+
+  const handleClearAllData = async () => {
+    if (!confirm("Are you sure you want to completely clear all clinical data? This cannot be undone.")) return;
+    try {
+      await clearAllData();
+      showNotification("All records have been cleared.");
+      reloadData();
+    } catch (err) {
+      showNotification("Failed to clear data: " + err.message);
     }
   };
 
@@ -258,6 +287,15 @@ export default function App() {
 
           <div className="flex items-center gap-2.5">
             <button
+              onClick={handleSeedDemo}
+              title="Populate with realistic CBT records, experiments, and fear ladders"
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 transition flex items-center gap-1.5"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              Load Sample Data
+            </button>
+
+            <button
               onClick={() => {
                 setActiveTab("journal");
                 setInlineQuickView(inlineQuickView === "checkin" ? null : "checkin");
@@ -327,6 +365,7 @@ export default function App() {
                 setActiveTab("studios");
                 setStudioSubTab("3col");
               }}
+              onSeedDemo={handleSeedDemo}
             />
           )}
 
@@ -337,6 +376,7 @@ export default function App() {
               setSubTab={setStudioSubTab}
               distortions={distortionsCatalog}
               emotions={emotionsList}
+              entries={entries}
               onRecordSaved={(msg) => {
                 showNotification(msg || "Cognitive exercise saved successfully!");
                 reloadData();
@@ -356,6 +396,7 @@ export default function App() {
               actions={actions}
               onRefresh={reloadData}
               showNotification={showNotification}
+              onSeedDemo={handleSeedDemo}
             />
           )}
 
@@ -366,6 +407,8 @@ export default function App() {
               setSubTab={setToolsSubTab}
               showNotification={showNotification}
               onRefresh={reloadData}
+              onClearAllData={handleClearAllData}
+              onSelectEntry={(entry) => setSelectedEntry(entry)}
             />
           )}
         </div>
@@ -432,9 +475,110 @@ function JournalView({
   onDeleteEntry,
   onOpenNewRecord,
   onOpen3Column,
+  onSeedDemo,
 }) {
+  const [entryTypeFilter, setEntryTypeFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("newest");
+
+  // Filter entries
+  const filteredEntries = entries.filter((e) => {
+    if (entryTypeFilter === "cbt_record") return e.entry_type === "cbt_record";
+    if (entryTypeFilter === "quick") return e.entry_type === "quick" && !e.situation?.includes("Positive Data Log");
+    if (entryTypeFilter === "decat") return e.situation?.includes("Decatastrophizing") || (e.distortions?.includes("Catastrophizing") && e.alternative_thought?.includes("Worst Case"));
+    if (entryTypeFilter === "win") return e.situation?.includes("Positive Data Log") || e.primary_emotion === "Accomplished";
+    return true;
+  });
+
+  // Sort entries
+  const sortedEntries = [...filteredEntries].sort((a, b) => {
+    if (sortBy === "oldest") return (a.timestamp || "").localeCompare(b.timestamp || "");
+    if (sortBy === "lowest_mood") return (a.initial_mood || 5) - (b.initial_mood || 5);
+    if (sortBy === "highest_relief") {
+      const reliefA = (a.final_mood || a.initial_mood) - a.initial_mood;
+      const reliefB = (b.final_mood || b.initial_mood) - b.initial_mood;
+      return reliefB - reliefA;
+    }
+    return (b.timestamp || "").localeCompare(a.timestamp || "");
+  });
+
+  const cbtCount = entries.filter((e) => e.entry_type === "cbt_record").length;
+  const quickCount = entries.filter((e) => e.entry_type === "quick" && !e.situation?.includes("Positive Data Log")).length;
+  const decatCount = entries.filter((e) => e.situation?.includes("Decatastrophizing")).length;
+  const winCount = entries.filter((e) => e.situation?.includes("Positive Data Log") || e.primary_emotion === "Accomplished").length;
+
   return (
     <div className="space-y-5 max-w-6xl mx-auto">
+      {/* Category Filter Pills */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => setEntryTypeFilter("all")}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+              entryTypeFilter === "all"
+                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
+                : "bg-slate-900 text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            All Entries ({entries.length})
+          </button>
+          <button
+            onClick={() => setEntryTypeFilter("cbt_record")}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+              entryTypeFilter === "cbt_record"
+                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
+                : "bg-slate-900 text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            CBT Records ({cbtCount})
+          </button>
+          <button
+            onClick={() => setEntryTypeFilter("quick")}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+              entryTypeFilter === "quick"
+                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
+                : "bg-slate-900 text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            Quick Check-ins ({quickCount})
+          </button>
+          <button
+            onClick={() => setEntryTypeFilter("decat")}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+              entryTypeFilter === "decat"
+                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
+                : "bg-slate-900 text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            Decatastrophizing ({decatCount})
+          </button>
+          <button
+            onClick={() => setEntryTypeFilter("win")}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+              entryTypeFilter === "win"
+                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
+                : "bg-slate-900 text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            Positive Wins ({winCount})
+          </button>
+        </div>
+
+        {/* Sort Selector */}
+        <div className="flex items-center gap-2 text-xs text-slate-400">
+          <span>Sort:</span>
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            className="bg-slate-800 text-slate-300 text-xs rounded-lg px-2.5 py-1 border border-slate-700/80 focus:outline-none"
+          >
+            <option value="newest">Newest First</option>
+            <option value="oldest">Oldest First</option>
+            <option value="lowest_mood">Lowest Initial Mood</option>
+            <option value="highest_relief">Highest Relief</option>
+          </select>
+        </div>
+      </div>
+
       {/* Search & Distortion Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/60 p-3 rounded-xl border border-slate-800/80">
         <div className="flex items-center gap-2 flex-1 min-w-[240px]">
@@ -465,16 +609,18 @@ function JournalView({
       </div>
 
       {/* Entries List or Empty State */}
-      {entries.length === 0 ? (
-        <div className="p-12 text-center border border-dashed border-slate-800 rounded-2xl bg-slate-900/20">
-          <div className="w-14 h-14 rounded-2xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center mx-auto mb-4 border border-indigo-500/20">
+      {sortedEntries.length === 0 ? (
+        <div className="p-12 text-center border border-dashed border-slate-800 rounded-2xl bg-slate-900/20 space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center mx-auto border border-indigo-500/20">
             <Brain className="w-7 h-7" />
           </div>
-          <h3 className="text-base font-semibold text-slate-200 mb-1">No Entries Found</h3>
-          <p className="text-xs text-slate-400 max-w-sm mx-auto mb-6">
-            Log negative automatic thoughts to dismantle cognitive distortions using rational restructuring.
-          </p>
-          <div className="flex items-center justify-center gap-3">
+          <div>
+            <h3 className="text-base font-semibold text-slate-200 mb-1">No Entries Found</h3>
+            <p className="text-xs text-slate-400 max-w-sm mx-auto">
+              Start by logging an automatic thought to dismantle cognitive distortions, or load sample clinical records to explore.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button
               onClick={onOpenNewRecord}
               className="px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition"
@@ -487,11 +633,18 @@ function JournalView({
             >
               Rapid 3-Column Buster
             </button>
+            <button
+              onClick={onSeedDemo}
+              className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 transition flex items-center gap-1.5"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              Load Clinical Sample Data
+            </button>
           </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {entries.map((entry) => (
+          {sortedEntries.map((entry) => (
             <div
               key={entry.id}
               onClick={() => onSelectEntry(entry)}
@@ -568,7 +721,7 @@ function JournalView({
 // -------------------------------------------------------------
 // TAB 2: COGNITIVE STUDIOS (5-Column, 3-Column, Decatastrophizing, Wins)
 // -------------------------------------------------------------
-function CognitiveStudiosView({ subTab, setSubTab, distortions, emotions, onRecordSaved }) {
+function CognitiveStudiosView({ subTab, setSubTab, distortions, emotions, entries, onRecordSaved }) {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       {/* Studio Tab Pills */}
@@ -619,13 +772,13 @@ function CognitiveStudiosView({ subTab, setSubTab, distortions, emotions, onReco
         <FiveStepStudio distortions={distortions} emotions={emotions} onSaved={onRecordSaved} />
       )}
       {subTab === "3col" && (
-        <ThreeColumnStudio distortions={distortions} onSaved={onRecordSaved} />
+        <ThreeColumnStudio distortions={distortions} entries={entries} onSaved={onRecordSaved} />
       )}
       {subTab === "decat" && (
-        <DecatastrophizingStudio onSaved={onRecordSaved} />
+        <DecatastrophizingStudio entries={entries} onSaved={onRecordSaved} />
       )}
       {subTab === "wins" && (
-        <WinsStudio onSaved={onRecordSaved} />
+        <WinsStudio entries={entries} onSaved={onRecordSaved} />
       )}
     </div>
   );
@@ -740,20 +893,25 @@ function FiveStepStudio({ distortions, emotions, onSaved }) {
                 onChange={(e) => setForm({ ...form, primary_emotion: e.target.value })}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
               >
-                {emotions.length > 0 ? (
-                  emotions.map((em, i) => (
+                {emotions?.categories ? (
+                  emotions.categories.map((cat, ci) => (
+                    <optgroup key={ci} label={cat.category}>
+                      {cat.emotions.map((em, ei) => (
+                        <option key={ei} value={em}>
+                          {em}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))
+                ) : (
+                  (Array.isArray(emotions) && emotions.length > 0 ? emotions : [
+                    "Anxious", "Worried", "Panicked", "Sad", "Depressed", "Hopeless",
+                    "Angry", "Frustrated", "Guilty", "Ashamed", "Calm", "Grounded", "Confident"
+                  ]).map((em, i) => (
                     <option key={i} value={typeof em === "string" ? em : em.name}>
                       {typeof em === "string" ? em : em.name}
                     </option>
                   ))
-                ) : (
-                  <>
-                    <option value="Anxious">Anxious</option>
-                    <option value="Sad">Sad</option>
-                    <option value="Frustrated">Frustrated</option>
-                    <option value="Guilty">Guilty</option>
-                    <option value="Hopeless">Hopeless</option>
-                  </>
                 )}
               </select>
             </div>
@@ -994,7 +1152,7 @@ function FiveStepStudio({ distortions, emotions, onSaved }) {
 }
 
 // 2. Rapid Burns 3-Column Buster
-function ThreeColumnStudio({ distortions, onSaved }) {
+function ThreeColumnStudio({ distortions, entries, onSaved }) {
   const [automaticThought, setAutomaticThought] = useState("");
   const [selectedDistortions, setSelectedDistortions] = useState([]);
   const [rationalResponse, setRationalResponse] = useState("");
@@ -1017,92 +1175,132 @@ function ThreeColumnStudio({ distortions, onSaved }) {
       belief_initial: 85,
       belief_final: 85,
     });
+    setAutomaticThought("");
+    setSelectedDistortions([]);
+    setRationalResponse("");
     onSaved("Rapid 3-Column Buster saved!");
   };
 
-  return (
-    <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
-      <div>
-        <h3 className="text-sm font-bold text-white flex items-center gap-2">
-          <Zap className="w-4 h-4 text-amber-400" />
-          Burns Triple-Column Technique
-        </h3>
-        <p className="text-xs text-slate-400 mt-1">
-          Rapid refutation protocol: Automatic Thought $\to$ Cognitive Distortions $\to$ Rational Response.
-        </p>
-      </div>
+  const pastThreeCols = (entries || []).filter(
+    (e) => e.entry_type === "cbt_record" && e.distortions?.length > 0 && e.alternative_thought
+  );
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* Column 1 */}
-        <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
-          <div>
-            <div className="text-xs font-bold text-rose-400 mb-1">Column 1: Automatic Thought</div>
-            <p className="text-[11px] text-slate-500 mb-2">Write down the negative self-critical phrase.</p>
-            <textarea
-              rows={6}
-              value={automaticThought}
-              onChange={(e) => setAutomaticThought(e.target.value)}
-              placeholder="e.g. I never do anything right, I ruined the whole weekend."
-              className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-rose-500"
-            />
-          </div>
+  return (
+    <div className="space-y-6">
+      <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
+        <div>
+          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <Zap className="w-4 h-4 text-amber-400" />
+            Burns Triple-Column Technique
+          </h3>
+          <p className="text-xs text-slate-400 mt-1">
+            Rapid refutation protocol: Automatic Thought $\to$ Cognitive Distortions $\to$ Rational Response.
+          </p>
         </div>
 
-        {/* Column 2 */}
-        <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
-          <div>
-            <div className="text-xs font-bold text-amber-400 mb-1">Column 2: Distortions</div>
-            <p className="text-[11px] text-slate-500 mb-2">Select the thinking flaws present.</p>
-            <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-              {distortions.map((d) => (
-                <button
-                  key={d.code}
-                  type="button"
-                  onClick={() => toggleDist(d.name)}
-                  className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] border transition ${
-                    selectedDistortions.includes(d.name)
-                      ? "bg-amber-500/20 text-amber-300 border-amber-500/40 font-medium"
-                      : "bg-slate-900 text-slate-400 border-slate-800 hover:border-slate-700"
-                  }`}
-                >
-                  {d.name}
-                </button>
-              ))}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* Column 1 */}
+          <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+            <div>
+              <div className="text-xs font-bold text-rose-400 mb-1">Column 1: Automatic Thought</div>
+              <p className="text-[11px] text-slate-500 mb-2">Write down the negative self-critical phrase.</p>
+              <textarea
+                rows={6}
+                value={automaticThought}
+                onChange={(e) => setAutomaticThought(e.target.value)}
+                placeholder="e.g. I never do anything right, I ruined the whole weekend."
+                className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-rose-500"
+              />
+            </div>
+          </div>
+
+          {/* Column 2 */}
+          <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+            <div>
+              <div className="text-xs font-bold text-amber-400 mb-1">Column 2: Distortions</div>
+              <p className="text-[11px] text-slate-500 mb-2">Select the thinking flaws present.</p>
+              <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                {distortions.map((d) => (
+                  <button
+                    key={d.code}
+                    type="button"
+                    onClick={() => toggleDist(d.name)}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] border transition ${
+                      selectedDistortions.includes(d.name)
+                        ? "bg-amber-500/20 text-amber-300 border-amber-500/40 font-medium"
+                        : "bg-slate-900 text-slate-400 border-slate-800 hover:border-slate-700"
+                    }`}
+                  >
+                    {d.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Column 3 */}
+          <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+            <div>
+              <div className="text-xs font-bold text-emerald-400 mb-1">Column 3: Rational Response</div>
+              <p className="text-[11px] text-slate-500 mb-2">Formulate a fact-based, objective answer.</p>
+              <textarea
+                rows={6}
+                value={rationalResponse}
+                onChange={(e) => setRationalResponse(e.target.value)}
+                placeholder="e.g. 'Never' is an overgeneralization. I handled chores and grocery shopping well; only one plan got postponed."
+                className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+              />
             </div>
           </div>
         </div>
 
-        {/* Column 3 */}
-        <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
-          <div>
-            <div className="text-xs font-bold text-emerald-400 mb-1">Column 3: Rational Response</div>
-            <p className="text-[11px] text-slate-500 mb-2">Formulate a fact-based, objective answer.</p>
-            <textarea
-              rows={6}
-              value={rationalResponse}
-              onChange={(e) => setRationalResponse(e.target.value)}
-              placeholder="e.g. 'Never' is an overgeneralization. I handled chores and grocery shopping well; only one plan got postponed."
-              className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
-            />
-          </div>
+        <div className="flex justify-end pt-3">
+          <button
+            onClick={handleSave}
+            disabled={!automaticThought || !rationalResponse}
+            className="px-6 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition disabled:opacity-50"
+          >
+            Save 3-Column Buster
+          </button>
         </div>
       </div>
 
-      <div className="flex justify-end pt-3">
-        <button
-          onClick={handleSave}
-          disabled={!automaticThought || !rationalResponse}
-          className="px-6 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition disabled:opacity-50"
-        >
-          Save 3-Column Buster
-        </button>
+      {/* Past 3-Column Records History */}
+      <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center justify-between">
+          <span>Past 3-Column Refutations History ({pastThreeCols.length})</span>
+        </h4>
+        {pastThreeCols.length === 0 ? (
+          <p className="text-xs text-slate-500 italic">No past 3-column records yet. Save your first refutation above.</p>
+        ) : (
+          <div className="space-y-3">
+            {pastThreeCols.slice(0, 5).map((e) => (
+              <div key={e.id} className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
+                <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                  <span>{e.timestamp?.slice(0, 16).replace("T", " ")}</span>
+                  <div className="flex gap-1">
+                    {e.distortions?.slice(0, 2).map((d, di) => (
+                      <span key={di} className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[10px]">
+                        {d}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="text-rose-300 font-medium">"{e.automatic_thought}"</div>
+                <div className="text-emerald-300 bg-emerald-950/20 border border-emerald-500/20 p-2.5 rounded-lg mt-1">
+                  {e.alternative_thought}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
 // 3. Decatastrophizing Drill-down (Burns' 4-Question Method)
-function DecatastrophizingStudio({ onSaved }) {
+function DecatastrophizingStudio({ entries, onSaved }) {
   const [fear, setFear] = useState("");
   const [worstCase, setWorstCase] = useState("");
   const [bestCase, setBestCase] = useState("");
@@ -1116,111 +1314,147 @@ function DecatastrophizingStudio({ onSaved }) {
       entry_type: "cbt_record",
       situation: "Decatastrophizing Drill: " + fear,
       automatic_thought: "Catastrophic fear: " + fear,
-      distortions: ["Catastrophizing", "Fortune Telling"],
+      distortions: ["Catastrophizing (Magnification/Minimization)", "Fortune Telling (Jumping to Conclusions)"],
       alternative_thought: reframe,
       initial_mood: 3,
       final_mood: 7,
       belief_initial: 90,
       belief_final: 85,
     });
+    setFear("");
+    setWorstCase("");
+    setBestCase("");
+    setLikelyOutcome("");
+    setCopingPlan("");
     onSaved("Decatastrophizing protocol saved to clinical record!");
   };
 
+  const pastDecat = (entries || []).filter(
+    (e) => e.situation?.includes("Decatastrophizing") || (e.distortions?.includes("Catastrophizing (Magnification/Minimization)") && e.alternative_thought?.includes("Worst Case"))
+  );
+
   return (
-    <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
-      <div>
-        <h3 className="text-sm font-bold text-white flex items-center gap-2">
-          <Flame className="w-4 h-4 text-orange-400" />
-          Burns Decatastrophizing Protocol ("What If?")
-        </h3>
-        <p className="text-xs text-slate-400 mt-1">
-          De-escalate catastrophic anxiety by systematically breaking down worst, best, and realistic scenarios.
-        </p>
-      </div>
-
-      <div className="space-y-4">
+    <div className="space-y-6">
+      <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">
-            1. What is the catastrophic fear?
-          </label>
-          <input
-            type="text"
-            value={fear}
-            onChange={(e) => setFear(e.target.value)}
-            placeholder="e.g., If I freeze during the interview, my entire career will be over."
-            className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-          />
+          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <Flame className="w-4 h-4 text-orange-400" />
+            Burns Decatastrophizing Protocol ("What If?")
+          </h3>
+          <p className="text-xs text-slate-400 mt-1">
+            De-escalate catastrophic anxiety by systematically breaking down worst, best, and realistic scenarios.
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-rose-400 mb-1">
-              2. What is the absolute WORST that could happen?
+            <label className="block text-xs font-medium text-slate-300 mb-1">
+              1. What is the catastrophic fear?
+            </label>
+            <input
+              type="text"
+              value={fear}
+              onChange={(e) => setFear(e.target.value)}
+              placeholder="e.g., If I freeze during the interview, my entire career will be over."
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-rose-400 mb-1">
+                2. What is the absolute WORST that could happen?
+              </label>
+              <textarea
+                rows={3}
+                value={worstCase}
+                onChange={(e) => setWorstCase(e.target.value)}
+                placeholder="The absolute worst case scenario realistically..."
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-rose-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-emerald-400 mb-1">
+                3. What is the BEST possible outcome?
+              </label>
+              <textarea
+                rows={3}
+                value={bestCase}
+                onChange={(e) => setBestCase(e.target.value)}
+                placeholder="The ideal, optimistic outcome..."
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-amber-400 mb-1">
+              4. What is the MOST LIKELY realistic outcome?
+            </label>
+            <textarea
+              rows={2}
+              value={likelyOutcome}
+              onChange={(e) => setLikelyOutcome(e.target.value)}
+              placeholder="Based on past evidence, what actually tends to happen?"
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-amber-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-indigo-400 mb-1">
+              5. Concrete Coping Plan (If the worst happened, how would you survive and adapt?)
             </label>
             <textarea
               rows={3}
-              value={worstCase}
-              onChange={(e) => setWorstCase(e.target.value)}
-              placeholder="The absolute worst case scenario realistically..."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-rose-500"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-emerald-400 mb-1">
-              3. What is the BEST possible outcome?
-            </label>
-            <textarea
-              rows={3}
-              value={bestCase}
-              onChange={(e) => setBestCase(e.target.value)}
-              placeholder="The ideal, optimistic outcome..."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+              value={copingPlan}
+              onChange={(e) => setCopingPlan(e.target.value)}
+              placeholder="I would take a breath, excuse myself for water, and remember there are dozens of other opportunities..."
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
             />
           </div>
         </div>
 
-        <div>
-          <label className="block text-xs font-medium text-amber-400 mb-1">
-            4. What is the MOST LIKELY realistic outcome?
-          </label>
-          <textarea
-            rows={2}
-            value={likelyOutcome}
-            onChange={(e) => setLikelyOutcome(e.target.value)}
-            placeholder="Based on past evidence, what actually tends to happen?"
-            className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-amber-500"
-          />
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium text-indigo-400 mb-1">
-            5. Concrete Coping Plan (If the worst happened, how would you survive and adapt?)
-          </label>
-          <textarea
-            rows={3}
-            value={copingPlan}
-            onChange={(e) => setCopingPlan(e.target.value)}
-            placeholder="I would take a breath, excuse myself for water, and remember there are dozens of other opportunities..."
-            className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-          />
+        <div className="flex justify-end pt-3">
+          <button
+            onClick={handleSave}
+            disabled={!fear || !copingPlan}
+            className="px-6 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition disabled:opacity-50"
+          >
+            Save Decatastrophizing Drill
+          </button>
         </div>
       </div>
 
-      <div className="flex justify-end pt-3">
-        <button
-          onClick={handleSave}
-          disabled={!fear || !copingPlan}
-          className="px-6 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition disabled:opacity-50"
-        >
-          Save Decatastrophizing Drill
-        </button>
+      {/* Past Decatastrophizing Drills History */}
+      <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+          Past Decatastrophizing Drills ({pastDecat.length})
+        </h4>
+        {pastDecat.length === 0 ? (
+          <p className="text-xs text-slate-500 italic">No past drills recorded yet. Execute a drill above.</p>
+        ) : (
+          <div className="space-y-3">
+            {pastDecat.slice(0, 5).map((e) => (
+              <div key={e.id} className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
+                <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                  <span>{e.timestamp?.slice(0, 16).replace("T", " ")}</span>
+                  <span className="text-indigo-400 font-medium">Relief: {e.initial_mood} $\to$ {e.final_mood || "?"}</span>
+                </div>
+                <div className="font-semibold text-rose-300">{e.automatic_thought || e.situation}</div>
+                <div className="text-slate-300 bg-slate-900 p-2.5 rounded-lg border border-slate-800/80 leading-relaxed">
+                  {e.alternative_thought}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
 // 4. Positive Data Log (Wins / Counter-Evidence)
-function WinsStudio({ onSaved }) {
+function WinsStudio({ entries, onSaved }) {
   const [winTitle, setWinTitle] = useState("");
   const [beliefSupported, setBeliefSupported] = useState("");
 
@@ -1234,57 +1468,94 @@ function WinsStudio({ onSaved }) {
       situation: "Positive Data Log: " + winTitle,
       alternative_thought: "Counter-evidence: " + (beliefSupported || "Reinforces confidence and capability."),
     });
+    setWinTitle("");
+    setBeliefSupported("");
     onSaved("Positive Data Log entry recorded!");
   };
 
+  const pastWins = (entries || []).filter(
+    (e) => e.situation?.includes("Positive Data Log") || e.primary_emotion === "Accomplished"
+  );
+
   return (
-    <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
-      <div>
-        <h3 className="text-sm font-bold text-white flex items-center gap-2">
-          <Trophy className="w-4 h-4 text-amber-400" />
-          Positive Data Log (Credit & Evidence)
-        </h3>
-        <p className="text-xs text-slate-400 mt-1">
-          Depression filters out achievements. Record positive data and small wins to rebuild an objective self-schema.
-        </p>
-      </div>
-
-      <div className="space-y-4">
+    <div className="space-y-6">
+      <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">
-            Accomplishment or Small Win
-          </label>
-          <input
-            type="text"
-            value={winTitle}
-            onChange={(e) => setWinTitle(e.target.value)}
-            placeholder="e.g., Finished the report draft, exercised for 20 minutes despite low motivation."
-            className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-          />
+          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <Trophy className="w-4 h-4 text-amber-400" />
+            Positive Data Log (Credit & Evidence)
+          </h3>
+          <p className="text-xs text-slate-400 mt-1">
+            Depression filters out achievements. Record positive data and small wins to rebuild an objective self-schema.
+          </p>
         </div>
 
-        <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">
-            What negative belief does this disprove?
-          </label>
-          <textarea
-            rows={3}
-            value={beliefSupported}
-            onChange={(e) => setBeliefSupported(e.target.value)}
-            placeholder="e.g. Disproves 'I am lazy and unable to focus'. Shows that taking small steps overcomes inertia."
-            className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-          />
+        <div className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-300 mb-1">
+              Accomplishment or Small Win
+            </label>
+            <input
+              type="text"
+              value={winTitle}
+              onChange={(e) => setWinTitle(e.target.value)}
+              placeholder="e.g., Finished the report draft, exercised for 20 minutes despite low motivation."
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-300 mb-1">
+              What negative belief does this disprove?
+            </label>
+            <textarea
+              rows={3}
+              value={beliefSupported}
+              onChange={(e) => setBeliefSupported(e.target.value)}
+              placeholder="e.g. Disproves 'I am lazy and unable to focus'. Shows that taking small steps overcomes inertia."
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+        </div>
+
+        <div className="flex justify-end pt-3">
+          <button
+            onClick={handleSave}
+            disabled={!winTitle}
+            className="px-6 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition disabled:opacity-50"
+          >
+            Log Positive Win
+          </button>
         </div>
       </div>
 
-      <div className="flex justify-end pt-3">
-        <button
-          onClick={handleSave}
-          disabled={!winTitle}
-          className="px-6 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition disabled:opacity-50"
-        >
-          Log Positive Win
-        </button>
+      {/* Past Wins History List */}
+      <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+          Positive Data Log & Counter-Evidence History ({pastWins.length})
+        </h4>
+        {pastWins.length === 0 ? (
+          <p className="text-xs text-slate-500 italic">No positive wins recorded yet. Acknowledge an accomplishment above!</p>
+        ) : (
+          <div className="space-y-3">
+            {pastWins.map((e) => (
+              <div key={e.id} className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                  <span>{e.timestamp?.slice(0, 16).replace("T", " ")}</span>
+                  <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[10px] font-semibold">
+                    Credit / Win
+                  </span>
+                </div>
+                <div className="font-semibold text-slate-100">{e.situation?.replace("Positive Data Log: ", "")}</div>
+                {e.alternative_thought && (
+                  <div className="text-emerald-400 text-[11px] pt-1">
+                    {e.alternative_thought}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -1302,6 +1573,7 @@ function BehavioralLabView({
   actions,
   onRefresh,
   showNotification,
+  onSeedDemo,
 }) {
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -1354,6 +1626,7 @@ function BehavioralLabView({
           experiments={experiments}
           onRefresh={onRefresh}
           showNotification={showNotification}
+          onSeedDemo={onSeedDemo}
         />
       )}
       {subTab === "procrastination" && (
@@ -1361,6 +1634,7 @@ function BehavioralLabView({
           tasks={tasks}
           onRefresh={onRefresh}
           showNotification={showNotification}
+          onSeedDemo={onSeedDemo}
         />
       )}
       {subTab === "ladders" && (
@@ -1368,6 +1642,7 @@ function BehavioralLabView({
           ladders={ladders}
           onRefresh={onRefresh}
           showNotification={showNotification}
+          onSeedDemo={onSeedDemo}
         />
       )}
       {subTab === "actions" && (
@@ -1375,6 +1650,7 @@ function BehavioralLabView({
           actions={actions}
           onRefresh={onRefresh}
           showNotification={showNotification}
+          onSeedDemo={onSeedDemo}
         />
       )}
     </div>
@@ -1382,7 +1658,8 @@ function BehavioralLabView({
 }
 
 // Behavioral Experiments Manager
-function ExperimentsManager({ experiments, onRefresh, showNotification }) {
+function ExperimentsManager({ experiments, onRefresh, showNotification, onSeedDemo }) {
+  const [filter, setFilter] = useState("all"); // all | pending | completed
   const [creating, setCreating] = useState(false);
   const [completingId, setCompletingId] = useState(null);
 
@@ -1428,15 +1705,45 @@ function ExperimentsManager({ experiments, onRefresh, showNotification }) {
     onRefresh();
   };
 
+  const filteredExperiments = (experiments || []).filter((exp) => {
+    if (filter === "pending") return !exp.is_completed;
+    if (filter === "completed") return exp.is_completed;
+    return true;
+  });
+
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <h3 className="text-sm font-semibold text-slate-200">
-          Empirical Hypothesis Testing (Fear vs Reality)
-        </h3>
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <div className="flex gap-2">
+          <button
+            onClick={() => setFilter("all")}
+            className={`px-3 py-1 rounded-lg text-xs font-semibold ${
+              filter === "all" ? "bg-indigo-600 text-white" : "bg-slate-850 text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            All ({experiments.length})
+          </button>
+          <button
+            onClick={() => setFilter("pending")}
+            className={`px-3 py-1 rounded-lg text-xs font-semibold ${
+              filter === "pending" ? "bg-indigo-600 text-white" : "bg-slate-850 text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            Pending ({experiments.filter((e) => !e.is_completed).length})
+          </button>
+          <button
+            onClick={() => setFilter("completed")}
+            className={`px-3 py-1 rounded-lg text-xs font-semibold ${
+              filter === "completed" ? "bg-indigo-600 text-white" : "bg-slate-850 text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            Completed ({experiments.filter((e) => e.is_completed).length})
+          </button>
+        </div>
+
         <button
           onClick={() => setCreating(!creating)}
-          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition flex items-center gap-1.5"
+          className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition flex items-center gap-1.5"
         >
           <Plus className="w-3.5 h-3.5" />
           New Experiment
@@ -1507,13 +1814,20 @@ function ExperimentsManager({ experiments, onRefresh, showNotification }) {
       )}
 
       {/* Experiments List */}
-      {experiments.length === 0 ? (
-        <div className="p-8 text-center border border-dashed border-slate-800 rounded-xl text-slate-500 text-xs">
-          No behavioral experiments yet. Create one to test catastrophic predictions against reality!
+      {filteredExperiments.length === 0 ? (
+        <div className="p-8 text-center border border-dashed border-slate-800 rounded-xl text-slate-500 text-xs space-y-3">
+          <p>No behavioral experiments found for this filter. Create one to test catastrophic predictions against reality!</p>
+          <button
+            onClick={onSeedDemo}
+            className="px-3.5 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold hover:bg-emerald-600/30 transition inline-flex items-center gap-1.5"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            Load Sample Experiments
+          </button>
         </div>
       ) : (
         <div className="space-y-3">
-          {experiments.map((exp) => (
+          {filteredExperiments.map((exp) => (
             <div
               key={exp.id}
               className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col gap-3"
@@ -1625,7 +1939,8 @@ function ExperimentsManager({ experiments, onRefresh, showNotification }) {
 }
 
 // Anti-Procrastination Sheet Manager
-function ProcrastinationManager({ tasks, onRefresh, showNotification }) {
+function ProcrastinationManager({ tasks, onRefresh, showNotification, onSeedDemo }) {
+  const [filter, setFilter] = useState("all"); // all | pending | completed
   const [taskName, setTaskName] = useState("");
   const [predDiff, setPredDiff] = useState(70);
   const [predPlea, setPredPlea] = useState(30);
@@ -1655,6 +1970,12 @@ function ProcrastinationManager({ tasks, onRefresh, showNotification }) {
     showNotification("Task completed and difficulty delta recorded!");
     onRefresh();
   };
+
+  const filteredTasks = (tasks || []).filter((t) => {
+    if (filter === "pending") return t.status !== "completed";
+    if (filter === "completed") return t.status === "completed";
+    return true;
+  });
 
   return (
     <div className="space-y-5">
@@ -1705,13 +2026,41 @@ function ProcrastinationManager({ tasks, onRefresh, showNotification }) {
         </button>
       </div>
 
-      {tasks.length === 0 ? (
-        <div className="p-8 text-center border border-dashed border-slate-800 rounded-xl text-slate-500 text-xs">
-          No tasks logged yet. Add a task above to test your anticipation against reality!
+      <div className="flex gap-2">
+        <button
+          onClick={() => setFilter("all")}
+          className={`px-3 py-1 rounded-lg text-xs font-semibold ${filter === "all" ? "bg-indigo-600 text-white" : "bg-slate-850 text-slate-400"}`}
+        >
+          All ({tasks.length})
+        </button>
+        <button
+          onClick={() => setFilter("pending")}
+          className={`px-3 py-1 rounded-lg text-xs font-semibold ${filter === "pending" ? "bg-indigo-600 text-white" : "bg-slate-850 text-slate-400"}`}
+        >
+          Pending ({tasks.filter((t) => t.status !== "completed").length})
+        </button>
+        <button
+          onClick={() => setFilter("completed")}
+          className={`px-3 py-1 rounded-lg text-xs font-semibold ${filter === "completed" ? "bg-indigo-600 text-white" : "bg-slate-850 text-slate-400"}`}
+        >
+          Completed ({tasks.filter((t) => t.status === "completed").length})
+        </button>
+      </div>
+
+      {filteredTasks.length === 0 ? (
+        <div className="p-8 text-center border border-dashed border-slate-800 rounded-xl text-slate-500 text-xs space-y-3">
+          <p>No tasks logged for this filter. Add a task above to test your anticipation against reality!</p>
+          <button
+            onClick={onSeedDemo}
+            className="px-3.5 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold hover:bg-emerald-600/30 transition inline-flex items-center gap-1.5"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            Load Sample Tasks
+          </button>
         </div>
       ) : (
         <div className="space-y-3">
-          {tasks.map((t) => (
+          {filteredTasks.map((t) => (
             <div
               key={t.id}
               className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
@@ -1799,8 +2148,444 @@ function ProcrastinationManager({ tasks, onRefresh, showNotification }) {
   );
 }
 
+// Fear Hierarchy Builder with Pairwise Comparison
+function FearComparatorBuilder({ onCreated, onCancel, showNotification }) {
+  const [phase, setPhase] = useState("brainstorm"); // brainstorm | compare | preview
+  const [theme, setTheme] = useState("");
+  const [rawItemsText, setRawItemsText] = useState("");
+  const [notes, setNotes] = useState("");
+
+  // Comparison State
+  const [unrankedItems, setUnrankedItems] = useState([]);
+  const [sortedList, setSortedList] = useState([]);
+  const [currentIndex, setCurrentIndex] = useState(1);
+  const [low, setLow] = useState(0);
+  const [high, setHigh] = useState(0);
+  const [comparisonCount, setComparisonCount] = useState(0);
+
+  // Final Preview State
+  const [rankedSteps, setRankedSteps] = useState([]);
+
+  // Presets for common exposure goals
+  const applyPreset = (presetTheme, items) => {
+    setTheme(presetTheme);
+    setRawItemsText(items.join("\n"));
+  };
+
+  const startComparison = () => {
+    const lines = rawItemsText
+      .split("\n")
+      .map((s) => s.trim().replace(/^[-*•\d.]+\s*/, ""))
+      .filter((s) => s.length > 0);
+
+    if (lines.length < 2) {
+      alert("Please provide at least 2 sub-fear situations to compare and rank.");
+      return;
+    }
+
+    setUnrankedItems(lines);
+    setSortedList([lines[0]]);
+    setCurrentIndex(1);
+    setLow(0);
+    setHigh(1);
+    setComparisonCount(1);
+    setPhase("compare");
+  };
+
+  // Binary insertion step in comparison phase
+  const handleComparisonChoice = (choice) => {
+    const mid = Math.floor((low + high) / 2);
+    let nextLow = low;
+    let nextHigh = high;
+
+    if (choice === 1) {
+      // Item A is scarier than sortedList[mid] => goes to the right of mid
+      nextLow = mid + 1;
+    } else {
+      // Item B is scarier (or equal) => Item A goes to left of mid
+      nextHigh = mid;
+    }
+
+    if (nextLow >= nextHigh) {
+      // Insert Item A into sortedList at nextLow
+      const newSorted = [...sortedList];
+      newSorted.splice(nextLow, 0, unrankedItems[currentIndex]);
+
+      const nextItemIndex = currentIndex + 1;
+      if (nextItemIndex < unrankedItems.length) {
+        setSortedList(newSorted);
+        setCurrentIndex(nextItemIndex);
+        setLow(0);
+        setHigh(newSorted.length);
+        setComparisonCount((c) => c + 1);
+      } else {
+        // Finished all comparisons!
+        finishSorting(newSorted);
+      }
+    } else {
+      setLow(nextLow);
+      setHigh(nextHigh);
+      setComparisonCount((c) => c + 1);
+    }
+  };
+
+  const finishSorting = (finalSorted) => {
+    const count = finalSorted.length;
+    const minSuds = 15;
+    const maxSuds = 95;
+    const stepSize = count > 1 ? (maxSuds - minSuds) / (count - 1) : 0;
+
+    const steps = finalSorted.map((desc, i) => ({
+      description: desc,
+      target_suds: count === 1 ? 50 : Math.round(minSuds + i * stepSize),
+    }));
+
+    setRankedSteps(steps);
+    setPhase("preview");
+  };
+
+  const moveStep = (index, direction) => {
+    const target = index + direction;
+    if (target < 0 || target >= rankedSteps.length) return;
+    const copy = [...rankedSteps];
+    const temp = copy[index];
+    copy[index] = copy[target];
+    copy[target] = temp;
+
+    // Recalibrate SUDS proportionally
+    const count = copy.length;
+    const minSuds = 15;
+    const maxSuds = 95;
+    const stepSize = count > 1 ? (maxSuds - minSuds) / (count - 1) : 0;
+    const recalibrated = copy.map((st, i) => ({
+      ...st,
+      target_suds: count === 1 ? 50 : Math.round(minSuds + i * stepSize),
+    }));
+    setRankedSteps(recalibrated);
+  };
+
+  const handleSaveLadder = async () => {
+    try {
+      await buildLadder({
+        fear_theme: theme || "Custom Exposure Hierarchy",
+        notes: notes || null,
+        steps: rankedSteps,
+      });
+      showNotification("Exposure ladder saved with calibrated steps!");
+      onCreated();
+    } catch (err) {
+      showNotification("Error saving ladder: " + err.message);
+    }
+  };
+
+  // Keyboard shortcut listener during comparison phase (1 or 2)
+  useEffect(() => {
+    if (phase !== "compare") return;
+    const handleKeyDown = (e) => {
+      if (e.key === "1") handleComparisonChoice(1);
+      if (e.key === "2") handleComparisonChoice(2);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [phase, low, high, currentIndex, sortedList, unrankedItems]);
+
+  const mid = Math.floor((low + high) / 2);
+  const itemA = unrankedItems[currentIndex];
+  const itemB = sortedList[mid];
+
+  return (
+    <div className="bg-slate-900/90 border border-indigo-500/40 rounded-2xl p-6 shadow-2xl space-y-6 animate-fade-in">
+      {/* Header */}
+      <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div>
+          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <Scale className="w-4 h-4 text-indigo-400" />
+            Exposure Ladder Builder: Pairwise Sub-Fear Comparator
+          </h3>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Dump all your sub-fears, compare them 1-on-1, and automatically calibrate an optimal desensitization hierarchy.
+          </p>
+        </div>
+        <button
+          onClick={onCancel}
+          className="px-3 py-1 text-xs rounded-lg bg-slate-800 text-slate-400 hover:text-slate-200"
+        >
+          Cancel
+        </button>
+      </div>
+
+      {/* PHASE 1: BRAINSTORM & DUMP */}
+      {phase === "brainstorm" && (
+        <div className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-300 mb-1">
+              Core Fear Theme / Goal
+            </label>
+            <input
+              type="text"
+              value={theme}
+              onChange={(e) => setTheme(e.target.value)}
+              placeholder="e.g. Approaching attractive women, flirting & asking for numbers"
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-medium text-slate-300">
+                Dump All Sub-Fears / Micro-Situations (One per line)
+              </label>
+              <span className="text-[11px] text-slate-500 font-mono">
+                {rawItemsText.split("\n").filter((s) => s.trim()).length} situations
+              </span>
+            </div>
+            <textarea
+              rows={8}
+              value={rawItemsText}
+              onChange={(e) => setRawItemsText(e.target.value)}
+              placeholder={`e.g.\nChat with a female friend\nChat with a barista girl\nLook an attractive girl in the eyes, smile and say hello\nAsk a girl for cafe directions\nGive a sincere compliment and walk away\nAsk for her phone number`}
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-mono leading-relaxed"
+            />
+          </div>
+
+          {/* Quick Presets */}
+          <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/80 space-y-2">
+            <span className="text-[11px] font-semibold text-slate-400">Quick Clinical Templates:</span>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  applyPreset("Approaching attractive women & dating", [
+                    "Chat with a female friend or acquaintance",
+                    "Ask a female barista what coffee drink she recommends",
+                    "Look an attractive girl in the eyes on street, smile and say hello",
+                    "Ask a woman on the street for directions to a cafe",
+                    "Give a sincere compliment on her jacket/style and keep walking",
+                    "Start a casual 2-minute conversation in a bookstore",
+                    "Directly tell an attractive woman she caught my eye and introduce myself",
+                    "Ask for an attractive woman's phone number or Instagram",
+                  ])
+                }
+                className="px-2.5 py-1 text-[11px] rounded-lg bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 hover:bg-indigo-500/20 transition"
+              >
+                + Dating & Approaching Women
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  applyPreset("Public speaking & group presentation", [
+                    "Ask 1 question in a 5-person team sync",
+                    "Speak for 2 minutes sharing a project update",
+                    "Lead an informal 15-minute retrospective",
+                    "Deliver a formal slide presentation to client stakeholders",
+                  ])
+                }
+                className="px-2.5 py-1 text-[11px] rounded-lg bg-sky-500/10 text-sky-300 border border-sky-500/20 hover:bg-sky-500/20 transition"
+              >
+                + Public Speaking
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  applyPreset("Social boundaries & saying No", [
+                    "Politely decline an unsolicited sales call",
+                    "Ask a waiter to correct an incorrect order",
+                    "Tell a friend I cannot attend an event without over-apologizing",
+                    "Push back on an unrealistic work deadline with manager",
+                  ])
+                }
+                className="px-2.5 py-1 text-[11px] rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/20 hover:bg-amber-500/20 transition"
+              >
+                + Assertiveness & Boundaries
+              </button>
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <button
+              onClick={startComparison}
+              disabled={rawItemsText.split("\n").filter((s) => s.trim()).length < 2}
+              className="px-6 py-2.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition shadow-lg shadow-indigo-600/30 flex items-center gap-2 disabled:opacity-50"
+            >
+              Start Pairwise Comparison & Ranking <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* PHASE 2: PAIRWISE COMPARISON DUEL */}
+      {phase === "compare" && itemA && itemB && (
+        <div className="space-y-6">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span className="font-semibold text-slate-300">
+              Comparison #{comparisonCount}
+            </span>
+            <span className="text-[11px] text-slate-500">
+              Ranking item {currentIndex + 1} of {unrankedItems.length} (sorted: {sortedList.length})
+            </span>
+          </div>
+
+          <div className="text-center space-y-1">
+            <h4 className="text-sm font-bold text-white">
+              Which situation feels <span className="text-rose-400 uppercase tracking-wide">SCARIER / HARDER</span> to you?
+            </h4>
+            <p className="text-xs text-slate-400">
+              Click the card that triggers more anxiety or resistance (or press key 1 or 2).
+            </p>
+          </div>
+
+          {/* Dual Choice Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <button
+              onClick={() => handleComparisonChoice(1)}
+              className="group p-5 rounded-2xl bg-slate-950 border-2 border-indigo-500/40 hover:border-indigo-400 text-left transition flex flex-col justify-between hover:scale-[1.01] active:scale-[0.99] shadow-xl"
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                    Option [1]
+                  </span>
+                  <span className="text-[10px] text-slate-500 font-mono">Press '1'</span>
+                </div>
+                <div className="text-sm font-bold text-slate-100 group-hover:text-indigo-200">
+                  {itemA}
+                </div>
+              </div>
+              <div className="mt-4 pt-3 border-t border-slate-800/80 text-[11px] text-indigo-400 font-medium flex items-center gap-1">
+                <span>This feels scarier / harder</span>
+                <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition" />
+              </div>
+            </button>
+
+            <button
+              onClick={() => handleComparisonChoice(2)}
+              className="group p-5 rounded-2xl bg-slate-950 border-2 border-purple-500/40 hover:border-purple-400 text-left transition flex flex-col justify-between hover:scale-[1.01] active:scale-[0.99] shadow-xl"
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                    Option [2]
+                  </span>
+                  <span className="text-[10px] text-slate-500 font-mono">Press '2'</span>
+                </div>
+                <div className="text-sm font-bold text-slate-100 group-hover:text-purple-200">
+                  {itemB}
+                </div>
+              </div>
+              <div className="mt-4 pt-3 border-t border-slate-800/80 text-[11px] text-purple-400 font-medium flex items-center gap-1">
+                <span>This feels scarier / harder</span>
+                <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition" />
+              </div>
+            </button>
+          </div>
+
+          <div className="flex justify-center">
+            <button
+              onClick={() => handleComparisonChoice(0)}
+              className="px-4 py-1.5 text-xs rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
+            >
+              They feel about equally scary
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* PHASE 3: CALIBRATED LADDER PREVIEW & SAVE */}
+      {phase === "preview" && (
+        <div className="space-y-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                Calibrated Exposure Hierarchy: {theme || "Fear Ladder"}
+              </h4>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Automatically ranked from lowest distress to highest distress with calibrated SUDS.
+              </p>
+            </div>
+            <span className="text-xs px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-semibold">
+              {rankedSteps.length} Steps Calibrated
+            </span>
+          </div>
+
+          {/* Steps List with SUDS Badges and Reordering */}
+          <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+            {rankedSteps.map((step, idx) => {
+              const sudsColor =
+                step.target_suds <= 30
+                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                  : step.target_suds <= 60
+                  ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                  : step.target_suds <= 80
+                  ? "bg-orange-500/15 text-orange-300 border-orange-500/30"
+                  : "bg-rose-500/15 text-rose-300 border-rose-500/30";
+
+              return (
+                <div
+                  key={idx}
+                  className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-3 text-xs"
+                >
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    <span className="font-mono text-slate-500 text-[11px] w-6 shrink-0">
+                      #{idx + 1}
+                    </span>
+                    <span className={`px-2.5 py-0.5 rounded text-[11px] font-bold font-mono border ${sudsColor} shrink-0`}>
+                      SUDS {step.target_suds}
+                    </span>
+                    <span className="text-slate-200 font-medium truncate">
+                      {step.description}
+                    </span>
+                  </div>
+
+                  {/* Move Up/Down Controls */}
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => moveStep(idx, -1)}
+                      className="p-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 disabled:opacity-30"
+                      title="Move down distress rank"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === rankedSteps.length - 1}
+                      onClick={() => moveStep(idx, 1)}
+                      className="p-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 disabled:opacity-30"
+                      title="Move up distress rank"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex justify-between items-center pt-3 border-t border-slate-800">
+            <button
+              onClick={() => setPhase("brainstorm")}
+              className="px-4 py-2 text-xs rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700"
+            >
+              Back to Sub-Fears
+            </button>
+            <button
+              onClick={handleSaveLadder}
+              className="px-6 py-2.5 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-lg shadow-emerald-600/30 flex items-center gap-2"
+            >
+              <Check className="w-4 h-4" /> Save Exposure Ladder to Database
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Exposure Ladders & Steps Manager
-function LaddersManager({ ladders, onRefresh, showNotification }) {
+function LaddersManager({ ladders, onRefresh, showNotification, onSeedDemo }) {
+  const [createMode, setCreateMode] = useState(null); // null | "comparator" | "quick"
   const [fearTheme, setFearTheme] = useState("");
   const [addingStepLadderId, setAddingStepLadderId] = useState(null);
   const [stepDesc, setStepDesc] = useState("");
@@ -1814,6 +2599,7 @@ function LaddersManager({ ladders, onRefresh, showNotification }) {
     if (!fearTheme) return;
     await createLadder({ fear_theme: fearTheme });
     setFearTheme("");
+    setCreateMode(null);
     showNotification("Exposure ladder created!");
     onRefresh();
   };
@@ -1843,12 +2629,55 @@ function LaddersManager({ ladders, onRefresh, showNotification }) {
 
   return (
     <div className="space-y-5">
-      <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 space-y-3">
-        <div className="text-xs font-bold text-slate-200">New Exposure Ladder (Desensitization Hierarchy)</div>
-        <p className="text-[11px] text-slate-400">
-          Break down overwhelming phobias and social anxieties into graduated steps ranked by SUDS (Subjective Units of Distress, 0-100).
-        </p>
-        <div className="flex gap-2">
+      {/* Top Action Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/60 border border-slate-800 rounded-2xl p-4">
+        <div>
+          <h3 className="text-xs font-bold text-slate-200">Exposure Hierarchies & Systematic Desensitization</h3>
+          <p className="text-[11px] text-slate-400">
+            Conquer complex social & situational phobias step-by-step through calibrated SUDS practice.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setCreateMode(createMode === "comparator" ? null : "comparator")}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl transition flex items-center gap-1.5 ${
+              createMode === "comparator"
+                ? "bg-indigo-600/20 text-indigo-300 border border-indigo-500/40"
+                : "bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30"
+            }`}
+          >
+            <Scale className="w-3.5 h-3.5" />
+            Sub-Fear Comparator Builder
+          </button>
+          <button
+            onClick={() => setCreateMode(createMode === "quick" ? null : "quick")}
+            className={`px-3 py-1.5 text-xs font-medium rounded-xl border transition ${
+              createMode === "quick"
+                ? "bg-slate-800 text-slate-200 border-slate-600"
+                : "bg-slate-900 text-slate-400 border-slate-800 hover:bg-slate-800 hover:text-slate-300"
+            }`}
+          >
+            + Simple Ladder
+          </button>
+        </div>
+      </div>
+
+      {/* Comparator Builder Inline Mode */}
+      {createMode === "comparator" && (
+        <FearComparatorBuilder
+          onCreated={() => {
+            setCreateMode(null);
+            onRefresh();
+          }}
+          onCancel={() => setCreateMode(null)}
+          showNotification={showNotification}
+        />
+      )}
+
+      {/* Simple Quick Create Mode */}
+      {createMode === "quick" && (
+        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 flex gap-2 animate-fade-in">
           <input
             type="text"
             placeholder="Fear theme (e.g. Social Phobia, Agoraphobia, Public Speaking)"
@@ -1861,14 +2690,28 @@ function LaddersManager({ ladders, onRefresh, showNotification }) {
             disabled={!fearTheme}
             className="px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white transition disabled:opacity-50"
           >
-            Create Ladder
+            Create
+          </button>
+          <button
+            onClick={() => setCreateMode(null)}
+            className="px-3 py-2 text-xs rounded-xl bg-slate-800 text-slate-400"
+          >
+            Cancel
           </button>
         </div>
-      </div>
+      )}
 
-      {ladders.length === 0 ? (
-        <div className="p-8 text-center border border-dashed border-slate-800 rounded-xl text-slate-500 text-xs">
-          No exposure ladders yet. Create a ladder above to begin systematic desensitization.
+      {/* Ladders List */}
+      {ladders.length === 0 && !createMode ? (
+        <div className="p-8 text-center border border-dashed border-slate-800 rounded-xl text-slate-500 text-xs space-y-3">
+          <p>No exposure ladders yet. Click 'Sub-Fear Comparator Builder' above to brainstorm and rank your fears!</p>
+          <button
+            onClick={onSeedDemo}
+            className="px-3.5 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold hover:bg-emerald-600/30 transition inline-flex items-center gap-1.5"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            Load Sample Exposure Ladders
+          </button>
         </div>
       ) : (
         <div className="space-y-5">
@@ -2041,7 +2884,8 @@ function LaddersManager({ ladders, onRefresh, showNotification }) {
 }
 
 // Action Items Tracker
-function ActionsManager({ actions, onRefresh, showNotification }) {
+function ActionsManager({ actions, onRefresh, showNotification, onSeedDemo }) {
+  const [filter, setFilter] = useState("all"); // all | pending | done
   const [actionText, setActionText] = useState("");
 
   const handleCreate = async () => {
@@ -2056,6 +2900,12 @@ function ActionsManager({ actions, onRefresh, showNotification }) {
     await toggleAction(id, !currentDone);
     onRefresh();
   };
+
+  const filteredActions = (actions || []).filter((a) => {
+    if (filter === "pending") return !a.is_done;
+    if (filter === "done") return a.is_done;
+    return true;
+  });
 
   return (
     <div className="space-y-5">
@@ -2082,13 +2932,41 @@ function ActionsManager({ actions, onRefresh, showNotification }) {
         </div>
       </div>
 
-      {actions.length === 0 ? (
-        <div className="p-8 text-center border border-dashed border-slate-800 rounded-xl text-slate-500 text-xs">
-          No action items yet. Add concrete behavioral assignments above.
+      <div className="flex gap-2">
+        <button
+          onClick={() => setFilter("all")}
+          className={`px-3 py-1 rounded-lg text-xs font-semibold ${filter === "all" ? "bg-indigo-600 text-white" : "bg-slate-850 text-slate-400"}`}
+        >
+          All ({actions.length})
+        </button>
+        <button
+          onClick={() => setFilter("pending")}
+          className={`px-3 py-1 rounded-lg text-xs font-semibold ${filter === "pending" ? "bg-indigo-600 text-white" : "bg-slate-850 text-slate-400"}`}
+        >
+          Pending ({actions.filter((a) => !a.is_done).length})
+        </button>
+        <button
+          onClick={() => setFilter("done")}
+          className={`px-3 py-1 rounded-lg text-xs font-semibold ${filter === "done" ? "bg-indigo-600 text-white" : "bg-slate-850 text-slate-400"}`}
+        >
+          Done ({actions.filter((a) => a.is_done).length})
+        </button>
+      </div>
+
+      {filteredActions.length === 0 ? (
+        <div className="p-8 text-center border border-dashed border-slate-800 rounded-xl text-slate-500 text-xs space-y-3">
+          <p>No action items found for this filter. Add concrete behavioral assignments above.</p>
+          <button
+            onClick={onSeedDemo}
+            className="px-3.5 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold hover:bg-emerald-600/30 transition inline-flex items-center gap-1.5"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            Load Sample Actions
+          </button>
         </div>
       ) : (
         <div className="space-y-2">
-          {actions.map((act) => (
+          {filteredActions.map((act) => (
             <div
               key={act.id}
               className={`p-3 rounded-xl border flex items-center justify-between text-xs transition ${
@@ -2132,7 +3010,7 @@ function ActionsManager({ actions, onRefresh, showNotification }) {
 // -------------------------------------------------------------
 // TAB 4: DIAGNOSTICS & GROUNDING FIRST-AID
 // -------------------------------------------------------------
-function DiagnosticsAndAidView({ subTab, setSubTab, showNotification, onRefresh }) {
+function DiagnosticsAndAidView({ subTab, setSubTab, showNotification, onRefresh, onClearAllData, onSelectEntry }) {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       {/* Sub Tabs */}
@@ -2183,7 +3061,12 @@ function DiagnosticsAndAidView({ subTab, setSubTab, showNotification, onRefresh 
       {subTab === "das" && <DasAssessmentStudio showNotification={showNotification} />}
       {subTab === "methods" && <BurnsMethodsLibrary />}
       {subTab === "audit" && (
-        <ClinicalAuditStudio showNotification={showNotification} onRefresh={onRefresh} />
+        <ClinicalAuditStudio
+          showNotification={showNotification}
+          onRefresh={onRefresh}
+          onClearAllData={onClearAllData}
+          onSelectEntry={onSelectEntry}
+        />
       )}
     </div>
   );
@@ -2399,9 +3282,12 @@ function DasAssessmentStudio({ showNotification }) {
                 <div>
                   <div className="font-semibold text-slate-200">Total Vulnerability Score: {item.total_score}</div>
                   <div className="text-[11px] text-slate-400 mt-0.5">{item.timestamp?.slice(0, 16).replace("T", " ")}</div>
+                  {item.top_vulnerabilities && (
+                    <div className="text-[11px] text-amber-400 mt-1">{item.top_vulnerabilities}</div>
+                  )}
                 </div>
                 <span className="px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 font-medium">
-                  {item.total_score > 45 ? "High Vulnerability" : "Resilient Core"}
+                  {item.total_score > 40 ? "High Vulnerability" : "Resilient Core"}
                 </span>
               </div>
             ))
@@ -2458,8 +3344,9 @@ function BurnsMethodsLibrary() {
 }
 
 // Clinical Audit & Backup
-function ClinicalAuditStudio({ showNotification, onRefresh }) {
+function ClinicalAuditStudio({ showNotification, onRefresh, onClearAllData, onSelectEntry }) {
   const [audit, setAudit] = useState(null);
+  const [selectedAuditTab, setSelectedAuditTab] = useState("overview"); // overview | unresolved | severe
 
   useEffect(() => {
     fetchVerifyAudit().then(setAudit).catch(() => {});
@@ -2497,31 +3384,104 @@ function ClinicalAuditStudio({ showNotification, onRefresh }) {
     <div className="space-y-6">
       {/* Pattern Audit Card */}
       <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 space-y-4">
-        <h4 className="text-xs font-bold text-white flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 text-emerald-400" />
-          Clinical Integrity & Unresolved Pattern Audit
-        </h4>
-        {audit ? (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-            <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
-              <span className="text-slate-400">Total Entries:</span>
-              <div className="text-base font-bold text-white mt-1">{audit.total_entries}</div>
-            </div>
-            <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
-              <span className="text-slate-400">CBT Records:</span>
-              <div className="text-base font-bold text-indigo-400 mt-1">{audit.cbt_count}</div>
-            </div>
-            <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
-              <span className="text-slate-400">Unresolved Mood:</span>
-              <div className="text-base font-bold text-amber-400 mt-1">{audit.unresolved_count}</div>
-            </div>
-            <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
-              <span className="text-slate-400">Severe Episodes:</span>
-              <div className="text-base font-bold text-rose-400 mt-1">{audit.severe_count}</div>
-            </div>
+        <div className="flex items-center justify-between">
+          <h4 className="text-xs font-bold text-white flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            Clinical Integrity & Unresolved Pattern Audit
+          </h4>
+          <div className="flex gap-2">
+            <button
+              onClick={() => setSelectedAuditTab("overview")}
+              className={`px-2.5 py-1 rounded-lg text-xs ${selectedAuditTab === "overview" ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-400"}`}
+            >
+              Overview
+            </button>
+            <button
+              onClick={() => setSelectedAuditTab("unresolved")}
+              className={`px-2.5 py-1 rounded-lg text-xs ${selectedAuditTab === "unresolved" ? "bg-amber-600 text-white" : "bg-slate-800 text-slate-400"}`}
+            >
+              Unresolved ({audit?.unresolved_count || 0})
+            </button>
+            <button
+              onClick={() => setSelectedAuditTab("severe")}
+              className={`px-2.5 py-1 rounded-lg text-xs ${selectedAuditTab === "severe" ? "bg-rose-600 text-white" : "bg-slate-800 text-slate-400"}`}
+            >
+              Severe ({audit?.severe_count || 0})
+            </button>
           </div>
-        ) : (
-          <p className="text-xs text-slate-500">Loading audit data...</p>
+        </div>
+
+        {selectedAuditTab === "overview" && (
+          audit ? (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                <span className="text-slate-400">Total Entries:</span>
+                <div className="text-base font-bold text-white mt-1">{audit.total_entries}</div>
+              </div>
+              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                <span className="text-slate-400">CBT Records:</span>
+                <div className="text-base font-bold text-indigo-400 mt-1">{audit.cbt_count}</div>
+              </div>
+              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                <span className="text-slate-400">Unresolved Mood:</span>
+                <div className="text-base font-bold text-amber-400 mt-1">{audit.unresolved_count}</div>
+              </div>
+              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                <span className="text-slate-400">Severe Episodes:</span>
+                <div className="text-base font-bold text-rose-400 mt-1">{audit.severe_count}</div>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-slate-500">Loading audit data...</p>
+          )
+        )}
+
+        {selectedAuditTab === "unresolved" && (
+          <div className="space-y-2">
+            {(!audit?.unresolved || audit.unresolved.length === 0) ? (
+              <p className="text-xs text-emerald-400 italic">No unresolved records! Every CBT session showed positive mood relief.</p>
+            ) : (
+              audit.unresolved.map((entry) => (
+                <div
+                  key={entry.id}
+                  onClick={() => onSelectEntry(entry)}
+                  className="p-3 rounded-xl bg-slate-950 border border-amber-500/30 flex items-center justify-between text-xs cursor-pointer hover:border-amber-400"
+                >
+                  <div>
+                    <div className="font-semibold text-slate-200">"{entry.automatic_thought}"</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Mood stayed at {entry.initial_mood}/10 $\to$ {entry.final_mood}/10
+                    </div>
+                  </div>
+                  <span className="text-[11px] text-amber-400 font-medium">Click to review & reframe $\to$</span>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {selectedAuditTab === "severe" && (
+          <div className="space-y-2">
+            {(!audit?.severe_entries || audit.severe_entries.length === 0) ? (
+              <p className="text-xs text-emerald-400 italic">No severe episodes recorded (initial mood $\le$ 3).</p>
+            ) : (
+              audit.severe_entries.map((entry) => (
+                <div
+                  key={entry.id}
+                  onClick={() => onSelectEntry(entry)}
+                  className="p-3 rounded-xl bg-slate-950 border border-rose-500/30 flex items-center justify-between text-xs cursor-pointer hover:border-rose-400"
+                >
+                  <div>
+                    <div className="font-semibold text-slate-200">"{entry.automatic_thought || entry.situation}"</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Initial Distress: {entry.initial_mood}/10 ({entry.primary_emotion})
+                    </div>
+                  </div>
+                  <span className="text-[11px] text-rose-400 font-medium">Click to view $\to$</span>
+                </div>
+              ))
+            )}
+          </div>
         )}
       </div>
 
@@ -2549,6 +3509,14 @@ function ClinicalAuditStudio({ showNotification, onRefresh }) {
             Restore from JSON File
             <input type="file" accept=".json" onChange={handleRestoreFile} className="hidden" />
           </label>
+
+          <button
+            onClick={onClearAllData}
+            className="px-4 py-2 text-xs font-semibold rounded-xl bg-rose-600/20 text-rose-300 hover:bg-rose-600/30 border border-rose-500/30 transition flex items-center gap-2 ml-auto"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Reset & Clear All Data
+          </button>
         </div>
       </div>
     </div>
@@ -2608,20 +3576,24 @@ function QuickCheckinStudio({ emotions, onSaved, onCancel }) {
             onChange={(e) => setEmotion(e.target.value)}
             className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2 text-xs text-slate-200"
           >
-            {emotions.length > 0 ? (
-              emotions.map((em, i) => (
+            {emotions?.categories ? (
+              emotions.categories.map((cat, ci) => (
+                <optgroup key={ci} label={cat.category}>
+                  {cat.emotions.map((em, ei) => (
+                    <option key={ei} value={em}>
+                      {em}
+                    </option>
+                  ))}
+                </optgroup>
+              ))
+            ) : (
+              (Array.isArray(emotions) && emotions.length > 0 ? emotions : [
+                "Calm", "Grounded", "Content", "Anxious", "Worried", "Frustrated", "Sad", "Hopeful"
+              ]).map((em, i) => (
                 <option key={i} value={typeof em === "string" ? em : em.name}>
                   {typeof em === "string" ? em : em.name}
                 </option>
               ))
-            ) : (
-              <>
-                <option value="Calm">Calm</option>
-                <option value="Content">Content</option>
-                <option value="Anxious">Anxious</option>
-                <option value="Frustrated">Frustrated</option>
-                <option value="Tired">Tired</option>
-              </>
             )}
           </select>
         </div>

@@ -216,6 +216,10 @@ class BehavioralExperiment:
             return self.predicted_belief - self.actual_severity
         return None
 
+    @property
+    def fear_prediction_error(self) -> Optional[int]:
+        return self.prediction_error
+
     @classmethod
     def from_row(cls, row: dict) -> "BehavioralExperiment":
         return cls(

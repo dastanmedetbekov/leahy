@@ -170,17 +170,47 @@ COGNITIVE_DISTORTIONS: Dict[str, DistortionInfo] = {
     ),
     "personalization": DistortionInfo(
         code="personalization",
-        name="Personalization and Blame",
-        summary="Holding yourself responsible for events outside your control, or blaming others entirely.",
+        name="Personalization (Self-Blame)",
+        summary="Holding yourself responsible for events outside your control.",
         description=(
             "Taking responsibility for a negative event when there is no basis for doing so, "
-            "or conversely, blaming others exclusively while ignoring one's own contribution."
+            "ignoring external factors or other people's choices."
         ),
         example="'My friend seems unhappy today. It must be something I did wrong.'",
         challenge_questions=[
             "Was I truly the sole cause of this event, or were other factors at play?",
             "Do I have complete control over other people's moods or decisions?",
             "What factors outside my control contributed to this situation?",
+        ],
+    ),
+    "minimization": DistortionInfo(
+        code="minimization",
+        name="Minimization (The Shrinking Binoculars)",
+        summary="Inappropriately shrinking the importance of your own strengths or successes.",
+        description=(
+            "Underestimating your own positive qualities, insights, or successes, "
+            "making them appear tiny or trivial compared to minor mistakes."
+        ),
+        example="'Anyone could have done this project; it doesn't mean I am capable.'",
+        challenge_questions=[
+            "Am I treating my own success as insignificant while magnifying mistakes?",
+            "If a colleague achieved this, would I minimize their competence?",
+            "What concrete effort did I put in that deserves acknowledgment?",
+        ],
+    ),
+    "other_blame": DistortionInfo(
+        code="other_blame",
+        name="Other-Blame (Externalizing)",
+        summary="Blaming others entirely for problems and denying your own role or power.",
+        description=(
+            "Focusing exclusively on other people as the sole source of your misery, "
+            "which produces resentment and helpless anger instead of constructive action."
+        ),
+        example="'I would be completely happy if my manager wasn't so unreasonable.'",
+        challenge_questions=[
+            "Even if they acted unfairly, what is within my control to manage or change?",
+            "Does blaming them give away my own power to improve my life?",
+            "What proactive steps can I take regardless of their attitude?",
         ],
     ),
 }

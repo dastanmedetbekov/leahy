@@ -373,7 +373,7 @@ def test_cbt_session_downward_arrow_evidence_defusion(tmp_path: Path):
         "I will fail the whole course",
         "I will be kicked out",
         "It means I am fundamentally incompetent",
-        # 11 distortion questions (all_or_nothing and catastrophizing = y, others = n)
+        # 13 distortion questions (all_or_nothing and catastrophizing = y, others = n)
         "y",  # all_or_nothing
         "n",  # overgeneralization
         "n",  # mental_filter
@@ -385,6 +385,8 @@ def test_cbt_session_downward_arrow_evidence_defusion(tmp_path: Path):
         "n",  # should_statements
         "n",  # labeling
         "n",  # personalization
+        "n",  # minimization
+        "n",  # other_blame
         "1",
         "i don't think I can pass",
         "y",
@@ -469,3 +471,51 @@ def test_main_menu_categories(tmp_path: Path):
     assert "== Behavioral Experiments & Exposure ==" in cat2_res.output
     assert "New Behavioral Fear Experiment" in cat2_res.output
     assert "New Exposure Ladder" in cat2_res.output
+
+
+def test_ladder_builder_and_pairwise_ranking(tmp_path: Path):
+    from leahe.ladder_builder import pairwise_sort, calculate_suds_distribution, build_exposure_ladder
+
+    # Test pairwise sort with a comparator where longer strings are considered scarier
+    items = [
+        "Ask for phone number",
+        "Say hi to barista",
+        "Make eye contact",
+        "Ask for cafe directions",
+    ]
+    # comparator: return 1 if a > b else -1
+    sorted_items = pairwise_sort(items, lambda a, b: 1 if len(a) > len(b) else -1)
+    assert len(sorted_items) == 4
+    # Lengths should be non-decreasing
+    assert [len(s) for s in sorted_items] == sorted([len(s) for s in items])
+
+    # Test SUDS distribution
+    suds = calculate_suds_distribution(4, min_suds=20, max_suds=95)
+    assert suds == [20, 45, 70, 95]
+
+    # Test building ladder in db
+    db_file = tmp_path / "ladder_test.db"
+    db = Database(db_path=db_file)
+    ladder = build_exposure_ladder(
+        db,
+        fear_theme="Approaching women & dating anxiety",
+        ranked_steps=[{"description": s, "target_suds": sud} for s, sud in zip(sorted_items, suds)],
+    )
+    assert ladder.id is not None
+    assert len(ladder.steps) == 4
+    assert ladder.steps[0].target_suds == 20
+    assert ladder.steps[3].target_suds == 95
+
+    # Test CLI ladder build command
+    runner = CliRunner()
+    # 2 = second is scarier, y = confirm save
+    res = runner.invoke(main, [
+        "--db", str(db_file),
+        "ladder", "build",
+        "Dating Approaching",
+        "-i", "Say hello to friend",
+        "-i", "Ask for number",
+    ], input="1\ny\n")
+    assert res.exit_code == 0
+    assert "Calibrated Exposure Hierarchy" in res.output
+    assert "created with 2 graduated steps" in res.output

@@ -253,3 +253,13 @@ export async function triggerSync() {
   const res = await fetch(`${API_BASE}/api/sync`, { method: "POST" });
   return res.json();
 }
+
+export async function seedDemoData() {
+  const res = await fetch(`${API_BASE}/api/demo/seed`, { method: "POST" });
+  return res.json();
+}
+
+export async function clearAllData() {
+  const res = await fetch(`${API_BASE}/api/demo/clear`, { method: "POST" });
+  return res.json();
+}
