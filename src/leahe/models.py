@@ -1,9 +1,39 @@
-"""Data models for CBT mood tracker entries and statistics."""
+"""Data models for CBT mood tracker entries, sync metadata, and clinical records."""
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Optional
 import json
+import uuid as _uuid
+
+
+def generate_uuid() -> str:
+    """Generate a lowercase UUIDv4 string."""
+    return str(_uuid.uuid4())
+
+
+def utc_now_iso() -> str:
+    """Return current UTC timestamp in normalized ISO-8601 format with Z suffix."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def normalize_utc_timestamp(ts: Optional[str]) -> str:
+    """Normalize any ISO-8601 timestamp string to UTC YYYY-MM-DDTHH:MM:SS.ffffffZ."""
+    if not ts:
+        return "1970-01-01T00:00:00.000000Z"
+    raw = str(ts).strip()
+    try:
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        dt = datetime.fromisoformat(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        else:
+            dt = dt.astimezone(timezone.utc)
+        return dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    except Exception:
+        return raw
+
 
 @dataclass
 class MoodEntry:
@@ -29,6 +59,11 @@ class MoodEntry:
     technique_details: Optional[str] = None    # structured JSON or text detailing the Burns technique output
     tags: List[str] = field(default_factory=list)
     notes: Optional[str] = None
+    uuid: str = field(default_factory=generate_uuid)
+    updated_at: str = field(default_factory=utc_now_iso)
+    device_id: Optional[str] = None
+    deleted: bool = False
+    deleted_at: Optional[str] = None
 
     @property
     def is_cbt(self) -> bool:
@@ -50,7 +85,13 @@ class MoodEntry:
     @property
     def parsed_datetime(self) -> datetime:
         try:
-            return datetime.fromisoformat(self.timestamp)
+            raw = self.timestamp
+            if raw.endswith("Z"):
+                raw = raw[:-1] + "+00:00"
+            dt = datetime.fromisoformat(raw)
+            if dt.tzinfo is not None:
+                dt = dt.astimezone().replace(tzinfo=None)
+            return dt
         except Exception:
             return datetime.now()
 
@@ -63,25 +104,37 @@ class MoodEntry:
     @classmethod
     def from_row(cls, row: dict) -> "MoodEntry":
         distortions_raw = row.get("distortions")
-        distortions_list = []
-        if distortions_raw:
+        distortions_list: List[str] = []
+        if isinstance(distortions_raw, list):
+            distortions_list = [str(d) for d in distortions_raw]
+        elif distortions_raw:
             try:
-                distortions_list = json.loads(distortions_raw)
+                parsed = json.loads(distortions_raw)
+                if isinstance(parsed, list):
+                    distortions_list = [str(d) for d in parsed]
+                else:
+                    distortions_list = [str(parsed)]
             except Exception:
-                distortions_list = [d.strip() for d in distortions_raw.split(",") if d.strip()]
+                distortions_list = [d.strip() for d in str(distortions_raw).split(",") if d.strip()]
 
         tags_raw = row.get("tags")
-        tags_list = []
-        if tags_raw:
+        tags_list: List[str] = []
+        if isinstance(tags_raw, list):
+            tags_list = [str(t).strip().lstrip("#") for t in tags_raw if str(t).strip()]
+        elif tags_raw:
             try:
-                tags_list = json.loads(tags_raw)
+                parsed = json.loads(tags_raw)
+                if isinstance(parsed, list):
+                    tags_list = [str(t).strip().lstrip("#") for t in parsed if str(t).strip()]
+                else:
+                    tags_list = [str(parsed).strip().lstrip("#")]
             except Exception:
-                tags_list = [t.strip().lstrip("#") for t in tags_raw.split(",") if t.strip()]
+                tags_list = [t.strip().lstrip("#") for t in str(tags_raw).split(",") if t.strip()]
 
         return cls(
             id=row.get("id"),
             timestamp=row.get("timestamp") or datetime.now().isoformat(),
-            entry_type=row.get("entry_type") or "quick",
+            entry_type=row.get("entry_type") or row.get("type") or "quick",
             initial_mood=int(row.get("initial_mood", 5)),
             primary_emotion=row.get("primary_emotion") or "Neutral",
             emotion_intensity_initial=int(row.get("emotion_intensity_initial", 50)),
@@ -101,7 +154,13 @@ class MoodEntry:
             technique_details=row.get("technique_details"),
             tags=tags_list,
             notes=row.get("notes"),
+            uuid=row.get("uuid") or generate_uuid(),
+            updated_at=row.get("updated_at") or utc_now_iso(),
+            device_id=row.get("device_id"),
+            deleted=bool(row.get("deleted", 0)),
+            deleted_at=row.get("deleted_at"),
         )
+
 
 @dataclass
 class ActionItem:
@@ -111,6 +170,12 @@ class ActionItem:
     action_text: str = ""
     is_done: bool = False
     completed_at: Optional[str] = None
+    uuid: str = field(default_factory=generate_uuid)
+    entry_uuid: Optional[str] = None
+    updated_at: str = field(default_factory=utc_now_iso)
+    device_id: Optional[str] = None
+    deleted: bool = False
+    deleted_at: Optional[str] = None
 
     @classmethod
     def from_row(cls, row: dict) -> "ActionItem":
@@ -121,7 +186,14 @@ class ActionItem:
             action_text=row.get("action_text", ""),
             is_done=bool(row.get("is_done", 0)),
             completed_at=row.get("completed_at"),
+            uuid=row.get("uuid") or generate_uuid(),
+            entry_uuid=row.get("entry_uuid"),
+            updated_at=row.get("updated_at") or utc_now_iso(),
+            device_id=row.get("device_id"),
+            deleted=bool(row.get("deleted", 0)),
+            deleted_at=row.get("deleted_at"),
         )
+
 
 @dataclass
 class AntiProcrastinationTask:
@@ -135,6 +207,11 @@ class AntiProcrastinationTask:
     status: str = "pending"          # "pending" or "completed"
     completed_at: Optional[str] = None
     notes: Optional[str] = None
+    uuid: str = field(default_factory=generate_uuid)
+    updated_at: str = field(default_factory=utc_now_iso)
+    device_id: Optional[str] = None
+    deleted: bool = False
+    deleted_at: Optional[str] = None
 
     @property
     def is_completed(self) -> bool:
@@ -167,7 +244,13 @@ class AntiProcrastinationTask:
             status=row.get("status", "pending"),
             completed_at=row.get("completed_at"),
             notes=row.get("notes"),
+            uuid=row.get("uuid") or generate_uuid(),
+            updated_at=row.get("updated_at") or utc_now_iso(),
+            device_id=row.get("device_id"),
+            deleted=bool(row.get("deleted", 0)),
+            deleted_at=row.get("deleted_at"),
         )
+
 
 @dataclass
 class DASAssessment:
@@ -177,6 +260,11 @@ class DASAssessment:
     total_score: int = 0
     top_vulnerabilities: str = ""
     notes: Optional[str] = None
+    uuid: str = field(default_factory=generate_uuid)
+    updated_at: str = field(default_factory=utc_now_iso)
+    device_id: Optional[str] = None
+    deleted: bool = False
+    deleted_at: Optional[str] = None
 
     @classmethod
     def from_row(cls, row: dict) -> "DASAssessment":
@@ -187,7 +275,13 @@ class DASAssessment:
             total_score=int(row.get("total_score", 0)),
             top_vulnerabilities=row.get("top_vulnerabilities", ""),
             notes=row.get("notes"),
+            uuid=row.get("uuid") or generate_uuid(),
+            updated_at=row.get("updated_at") or utc_now_iso(),
+            device_id=row.get("device_id"),
+            deleted=bool(row.get("deleted", 0)),
+            deleted_at=row.get("deleted_at"),
         )
+
 
 @dataclass
 class BehavioralExperiment:
@@ -204,6 +298,11 @@ class BehavioralExperiment:
     status: str = "pending"             # "pending" or "completed"
     completed_at: Optional[str] = None
     notes: Optional[str] = None
+    uuid: str = field(default_factory=generate_uuid)
+    updated_at: str = field(default_factory=utc_now_iso)
+    device_id: Optional[str] = None
+    deleted: bool = False
+    deleted_at: Optional[str] = None
 
     @property
     def is_completed(self) -> bool:
@@ -236,7 +335,13 @@ class BehavioralExperiment:
             status=row.get("status", "pending"),
             completed_at=row.get("completed_at"),
             notes=row.get("notes"),
+            uuid=row.get("uuid") or generate_uuid(),
+            updated_at=row.get("updated_at") or utc_now_iso(),
+            device_id=row.get("device_id"),
+            deleted=bool(row.get("deleted", 0)),
+            deleted_at=row.get("deleted_at"),
         )
+
 
 @dataclass
 class ExposureStep:
@@ -251,6 +356,12 @@ class ExposureStep:
     status: str = "pending"             # "pending", "in_progress", "mastered"
     completed_at: Optional[str] = None
     notes: Optional[str] = None
+    uuid: str = field(default_factory=generate_uuid)
+    ladder_uuid: Optional[str] = None
+    updated_at: str = field(default_factory=utc_now_iso)
+    device_id: Optional[str] = None
+    deleted: bool = False
+    deleted_at: Optional[str] = None
 
     @property
     def habituation_delta(self) -> Optional[int]:
@@ -281,7 +392,14 @@ class ExposureStep:
             status=row.get("status", "pending"),
             completed_at=row.get("completed_at"),
             notes=row.get("notes"),
+            uuid=row.get("uuid") or generate_uuid(),
+            ladder_uuid=row.get("ladder_uuid"),
+            updated_at=row.get("updated_at") or utc_now_iso(),
+            device_id=row.get("device_id"),
+            deleted=bool(row.get("deleted", 0)),
+            deleted_at=row.get("deleted_at"),
         )
+
 
 @dataclass
 class ExposureLadder:
@@ -290,6 +408,11 @@ class ExposureLadder:
     fear_theme: str = ""                # e.g. "Social Anxiety / Rejection", "Public Speaking"
     steps: List[ExposureStep] = field(default_factory=list)
     notes: Optional[str] = None
+    uuid: str = field(default_factory=generate_uuid)
+    updated_at: str = field(default_factory=utc_now_iso)
+    device_id: Optional[str] = None
+    deleted: bool = False
+    deleted_at: Optional[str] = None
 
     @classmethod
     def from_row(cls, row: dict, steps: Optional[List[ExposureStep]] = None) -> "ExposureLadder":
@@ -299,6 +422,9 @@ class ExposureLadder:
             fear_theme=row.get("fear_theme", ""),
             steps=steps or [],
             notes=row.get("notes"),
+            uuid=row.get("uuid") or generate_uuid(),
+            updated_at=row.get("updated_at") or utc_now_iso(),
+            device_id=row.get("device_id"),
+            deleted=bool(row.get("deleted", 0)),
+            deleted_at=row.get("deleted_at"),
         )
-
-

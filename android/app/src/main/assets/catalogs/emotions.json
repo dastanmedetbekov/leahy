@@ -1,0 +1,118 @@
+{
+  "categories": [
+    {
+      "category": "Anxiety / Fear",
+      "emotions": [
+        "Anxious",
+        "Worried",
+        "Apprehensive",
+        "Panicked",
+        "Overwhelmed",
+        "Nervous"
+      ]
+    },
+    {
+      "category": "Sadness / Depression",
+      "emotions": [
+        "Sad",
+        "Depressed",
+        "Hopeless",
+        "Lonely",
+        "Grief-stricken",
+        "Empty"
+      ]
+    },
+    {
+      "category": "Anger / Frustration",
+      "emotions": [
+        "Angry",
+        "Frustrated",
+        "Irritated",
+        "Resentful",
+        "Enraged",
+        "Annoyed"
+      ]
+    },
+    {
+      "category": "Guilt / Shame",
+      "emotions": [
+        "Guilty",
+        "Ashamed",
+        "Inadequate",
+        "Self-critical",
+        "Embarrassed"
+      ]
+    },
+    {
+      "category": "Calm / Neutral",
+      "emotions": [
+        "Calm",
+        "Grounded",
+        "Relaxed",
+        "Content",
+        "Neutral",
+        "Reflective"
+      ]
+    },
+    {
+      "category": "Positive / Hope",
+      "emotions": [
+        "Hopeful",
+        "Encouraged",
+        "Confident",
+        "Relieved",
+        "Grateful",
+        "Determined"
+      ]
+    }
+  ],
+  "map": {
+    "Anger / Frustration": [
+      "Angry",
+      "Frustrated",
+      "Irritated",
+      "Resentful",
+      "Enraged",
+      "Annoyed"
+    ],
+    "Anxiety / Fear": [
+      "Anxious",
+      "Worried",
+      "Apprehensive",
+      "Panicked",
+      "Overwhelmed",
+      "Nervous"
+    ],
+    "Calm / Neutral": [
+      "Calm",
+      "Grounded",
+      "Relaxed",
+      "Content",
+      "Neutral",
+      "Reflective"
+    ],
+    "Guilt / Shame": [
+      "Guilty",
+      "Ashamed",
+      "Inadequate",
+      "Self-critical",
+      "Embarrassed"
+    ],
+    "Positive / Hope": [
+      "Hopeful",
+      "Encouraged",
+      "Confident",
+      "Relieved",
+      "Grateful",
+      "Determined"
+    ],
+    "Sadness / Depression": [
+      "Sad",
+      "Depressed",
+      "Hopeless",
+      "Lonely",
+      "Grief-stricken",
+      "Empty"
+    ]
+  }
+}

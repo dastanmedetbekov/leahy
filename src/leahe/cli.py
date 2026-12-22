@@ -10,6 +10,7 @@ import click
 from rich.console import Console
 from rich import box
 
+from . import __version__
 from .database import Database
 from .views import (
     print_header,
@@ -82,6 +83,7 @@ def get_db(ctx: click.Context) -> Database:
     return ctx.obj["db"]
 
 @click.group(invoke_without_command=True)
+@click.version_option(version=__version__, prog_name="leahe")
 @click.option("--db", "db_path", type=click.Path(), default=None, help="Custom SQLite database file path.")
 @click.option("--notes-dir", type=click.Path(), default=None, help="Custom directory for Markdown notes (default: ~/Notes).")
 @click.pass_context
@@ -1488,6 +1490,134 @@ def search_cmd(ctx, query, limit):
         return
     console.print(f"[bold cyan][+] Found {len(results)} records matching '{query}':[/bold cyan]")
     render_entries_table(results)
+
+
+@main.command("sync-folder")
+@click.argument("sync_dir", type=click.Path())
+@click.pass_context
+def sync_folder_cmd(ctx, sync_dir):
+    """Synchronize database and notes with a portable external sync folder (Syncthing/Nextcloud)."""
+    from .sync_engine import sync_external_folder
+
+    db = get_db(ctx)
+    notes_dir = Path(ctx.obj["notes_dir"]) if ctx.obj.get("notes_dir") else get_default_notes_dir()
+    stats = sync_external_folder(db, Path(sync_dir), notes_dir=notes_dir)
+    console.print(f"[bold green][+] External folder sync completed ({Path(sync_dir).resolve()}):[/bold green]")
+    console.print(f"  [+] Exported           : {stats['exported']}")
+    console.print(f"  [+] Imported           : {stats['imported']}")
+    console.print(f"  [*] Updated            : {stats['updated']}")
+    console.print(f"  [*] Conflicts resolved : {stats['conflicts_resolved']}")
+    console.print(f"  [-] Tombstones applied : {stats['tombstones_applied']}")
+
+
+@main.command("sync-git")
+@click.argument("repo_dir", type=click.Path())
+@click.option("--remote", "remote_url", default=None, help="Git remote URL (origin).")
+@click.option("--branch", default="main", help="Git branch name (default: main).")
+@click.option("--username", default=None, help="Optional HTTP username for Git remote.")
+@click.option("--token", default=None, help="Optional PAT / password for Git remote.")
+@click.pass_context
+def sync_git_cmd(ctx, repo_dir, remote_url, branch, username, token):
+    """Synchronize database and notes with a Git repository."""
+    from .sync_engine import sync_git
+
+    db = get_db(ctx)
+    notes_dir = Path(ctx.obj["notes_dir"]) if ctx.obj.get("notes_dir") else get_default_notes_dir()
+    stats = sync_git(
+        db,
+        Path(repo_dir),
+        remote_url=remote_url,
+        branch=branch,
+        notes_dir=notes_dir,
+        username=username,
+        token=token,
+    )
+    console.print(f"[bold green][+] Git sync completed ({Path(repo_dir).resolve()}):[/bold green]")
+    console.print(f"  [+] Exported           : {stats['exported']}")
+    console.print(f"  [+] Imported           : {stats['imported']}")
+    console.print(f"  [*] Updated            : {stats['updated']}")
+    console.print(f"  [*] Conflicts resolved : {stats['conflicts_resolved']}")
+    console.print(f"  [*] Pushed             : {stats['pushed']}")
+    if stats.get("commit"):
+        console.print(f"  [*] Commit             : {stats['commit'][:12]}")
+
+
+@main.command("sync-lan")
+@click.argument("peer_url")
+@click.option("--token", default=None, help="Optional shared LAN sync token.")
+@click.pass_context
+def sync_lan_cmd(ctx, peer_url, token):
+    """Synchronize directly with a Leahe peer on the local network."""
+    from .sync_engine import sync_with_lan_peer
+
+    db = get_db(ctx)
+    stats = sync_with_lan_peer(db, peer_url, token=token)
+    console.print(f"[bold green][+] LAN sync completed with {peer_url}:[/bold green]")
+    console.print(f"  [+] Pulled             : {stats['pulled']}")
+    console.print(f"  [+] Pushed             : {stats['pushed']}")
+    console.print(f"  [*] Conflicts resolved : {stats['conflicts_resolved']}")
+
+
+@main.command("gui")
+@click.option("--port", type=int, default=14200, help="Local embedded API port (default: 14200).")
+@click.option("--width", type=int, default=1280, help="Initial window width.")
+@click.option("--height", type=int, default=820, help="Initial window height.")
+@click.pass_context
+def gui_cmd(ctx, port, width, height):
+    """Launch the standalone Leahe desktop GUI window."""
+    from .desktop_app import launch_desktop_gui
+
+    db_path = ctx.obj.get("db_path")
+    notes_dir = ctx.obj.get("notes_dir")
+    launch_desktop_gui(
+        db_path=db_path,
+        notes_dir=notes_dir,
+        port=port,
+        width=width,
+        height=height,
+    )
+
+
+@main.command("lan-serve")
+@click.option("--host", default="0.0.0.0", help="Bind host (default: 0.0.0.0).")
+@click.option("--port", type=int, default=14201, help="LAN sync HTTP port (default: 14201).")
+@click.option("--token", default=None, help="Optional shared pairing token.")
+@click.pass_context
+def lan_serve_cmd(ctx, host, port, token):
+    """Run a local-network (LAN) sync server and discovery beacon."""
+    import time
+    from .server import LeaheHttpServer
+    from .sync_engine import LanDiscoveryBeacon, get_sync_config
+
+    db = get_db(ctx)
+    cfg = get_sync_config(db)
+    clean_token = token.strip() if isinstance(token, str) and token.strip() else None
+    server = LeaheHttpServer(
+        db=db,
+        host=host,
+        port=port,
+        lan_mode=True,
+        lan_token=clean_token,
+    )
+    server.start()
+    beacon = LanDiscoveryBeacon(
+        device_id=db.get_device_id(),
+        device_name=cfg.get("device_name"),
+        lan_port=server.port,
+    )
+    beacon.start()
+    console.print(f"[bold green][+] LAN sync server listening on http://{host}:{server.port}[/bold green]")
+    console.print(f"  [*] Device ID : {db.get_device_id()}")
+    console.print("[dim]Press Ctrl+C to stop.[/dim]")
+    try:
+        while True:
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        console.print("\n[dim]Shutting down LAN sync server...[/dim]")
+    finally:
+        beacon.stop()
+        server.stop()
+
 
 if __name__ == "__main__":
     main()

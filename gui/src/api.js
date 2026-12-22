@@ -1,265 +1,371 @@
 const API_BASE = window.location.port === "1420" ? "http://127.0.0.1:14200" : "";
 
-export async function fetchStatus() {
-  const res = await fetch(`${API_BASE}/api/status`);
-  return res.json();
+async function requestJson(url, options = {}) {
+  const res = await fetch(`${API_BASE}${url}`, options);
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { raw: text };
+    }
+  }
+  if (!res.ok) {
+    const msg = data?.error || data?.detail || data?.message || `Request failed (${res.status})`;
+    throw new Error(msg);
+  }
+  return data;
 }
 
-export async function fetchEntries(params = {}) {
-  const query = new URLSearchParams(params).toString();
-  const res = await fetch(`${API_BASE}/api/entries?${query}`);
-  return res.json();
+export function fetchStatus() {
+  return requestJson("/api/status");
 }
 
-export async function createEntry(entry) {
-  const res = await fetch(`${API_BASE}/api/entries`, {
+// Entries
+export function fetchEntries(params = {}) {
+  const cleaned = Object.fromEntries(
+    Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "")
+  );
+  const query = new URLSearchParams(cleaned).toString();
+  return requestJson(`/api/entries${query ? `?${query}` : ""}`);
+}
+
+export function fetchEntry(id) {
+  return requestJson(`/api/entries/${id}`);
+}
+
+export function createEntry(entry) {
+  return requestJson("/api/entries", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(entry),
   });
-  return res.json();
 }
 
-export async function deleteEntry(id) {
-  const res = await fetch(`${API_BASE}/api/entries/${id}`, {
+export function updateEntry(id, entry) {
+  return requestJson(`/api/entries/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(entry),
+  });
+}
+
+export function deleteEntry(id) {
+  return requestJson(`/api/entries/${id}`, {
     method: "DELETE",
   });
-  return res.json();
 }
 
-export async function fetchStats() {
-  const res = await fetch(`${API_BASE}/api/stats`);
-  return res.json();
+export function fetchStats() {
+  return requestJson("/api/stats");
 }
 
-export async function fetchDistortions() {
-  const res = await fetch(`${API_BASE}/api/distortions`);
-  return res.json();
+export function fetchDistortions() {
+  return requestJson("/api/distortions");
 }
 
-export async function fetchEmotions() {
-  const res = await fetch(`${API_BASE}/api/emotions`);
-  return res.json();
+export function fetchEmotions() {
+  return requestJson("/api/emotions");
 }
 
 // Behavioral Experiments
-export async function fetchExperiments() {
-  const res = await fetch(`${API_BASE}/api/experiments`);
-  return res.json();
+export function fetchExperiments() {
+  return requestJson("/api/experiments");
 }
 
-export async function createExperiment(exp) {
-  const res = await fetch(`${API_BASE}/api/experiments`, {
+export function createExperiment(exp) {
+  return requestJson("/api/experiments", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(exp),
   });
-  return res.json();
 }
 
-export async function completeExperiment(id, data) {
-  const res = await fetch(`${API_BASE}/api/experiments/${id}/complete`, {
+export function completeExperiment(id, data) {
+  return requestJson(`/api/experiments/${id}/complete`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
-export async function deleteExperiment(id) {
-  const res = await fetch(`${API_BASE}/api/experiments/${id}`, {
+export function deleteExperiment(id) {
+  return requestJson(`/api/experiments/${id}`, {
     method: "DELETE",
   });
-  return res.json();
 }
 
-// Anti-Procrastination Tasks
-export async function fetchTasks() {
-  const res = await fetch(`${API_BASE}/api/tasks`);
-  return res.json();
+// Anti-Procrastination / Pleasure-Predicting Tasks
+export function fetchTasks() {
+  return requestJson("/api/tasks");
 }
 
-export async function createTask(task) {
-  const res = await fetch(`${API_BASE}/api/tasks`, {
+export function createTask(task) {
+  return requestJson("/api/tasks", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(task),
   });
-  return res.json();
 }
 
-export async function completeTask(id, data) {
-  const res = await fetch(`${API_BASE}/api/tasks/${id}/complete`, {
+export function completeTask(id, data) {
+  return requestJson(`/api/tasks/${id}/complete`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
-export async function deleteTask(id) {
-  const res = await fetch(`${API_BASE}/api/tasks/${id}`, {
+export function deleteTask(id) {
+  return requestJson(`/api/tasks/${id}`, {
     method: "DELETE",
   });
-  return res.json();
 }
 
 // Exposure Ladders & Desensitization
-export async function fetchLadders() {
-  const res = await fetch(`${API_BASE}/api/ladders`);
-  return res.json();
+export function fetchLadders() {
+  return requestJson("/api/ladders");
 }
 
-export async function createLadder(data) {
-  const res = await fetch(`${API_BASE}/api/ladders`, {
+export function createLadder(data) {
+  return requestJson("/api/ladders", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
-export async function buildLadder(data) {
-  const res = await fetch(`${API_BASE}/api/ladders/build`, {
+export function buildLadder(data) {
+  return requestJson("/api/ladders/build", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
-export async function addLadderStep(ladderId, data) {
-  const res = await fetch(`${API_BASE}/api/ladders/${ladderId}/steps`, {
+export function addLadderStep(ladderId, data) {
+  return requestJson(`/api/ladders/${ladderId}/steps`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
-export async function practiceLadderStep(stepId, data) {
-  const res = await fetch(`${API_BASE}/api/exposure-steps/${stepId}/practice`, {
+export function practiceLadderStep(stepId, data) {
+  return requestJson(`/api/exposure-steps/${stepId}/practice`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
-export async function deleteLadder(ladderId) {
-  const res = await fetch(`${API_BASE}/api/ladders/${ladderId}`, {
+export function deleteLadder(ladderId) {
+  return requestJson(`/api/ladders/${ladderId}`, {
     method: "DELETE",
   });
-  return res.json();
 }
 
-export async function deleteExposureStep(stepId) {
-  const res = await fetch(`${API_BASE}/api/exposure-steps/${stepId}`, {
+export function deleteExposureStep(stepId) {
+  return requestJson(`/api/exposure-steps/${stepId}`, {
     method: "DELETE",
   });
-  return res.json();
 }
 
 // Action Items
-export async function fetchActions(isDone = null) {
-  const url = isDone !== null ? `${API_BASE}/api/actions?is_done=${isDone}` : `${API_BASE}/api/actions`;
-  const res = await fetch(url);
-  return res.json();
+export function fetchActions(isDone = null) {
+  const url = isDone !== null ? `/api/actions?is_done=${isDone}` : "/api/actions";
+  return requestJson(url);
 }
 
-export async function createAction(data) {
-  const res = await fetch(`${API_BASE}/api/actions`, {
+export function createAction(data) {
+  return requestJson("/api/actions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
-export async function toggleAction(id, done) {
-  const res = await fetch(`${API_BASE}/api/actions/${id}/toggle`, {
+export function toggleAction(id, done) {
+  return requestJson(`/api/actions/${id}/toggle`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ done }),
   });
-  return res.json();
 }
 
-export async function deleteAction(id) {
-  const res = await fetch(`${API_BASE}/api/actions/${id}`, {
+export function deleteAction(id) {
+  return requestJson(`/api/actions/${id}`, {
     method: "DELETE",
   });
-  return res.json();
 }
 
 // Burns DAS Assessment
-export async function fetchDasQuestions() {
-  const res = await fetch(`${API_BASE}/api/das/questions`);
-  return res.json();
+export function fetchDasQuestions() {
+  return requestJson("/api/das/questions");
 }
 
-export async function fetchDasHistory() {
-  const res = await fetch(`${API_BASE}/api/das`);
-  return res.json();
+export function fetchDasHistory() {
+  return requestJson("/api/das");
 }
 
-export async function submitDas(data) {
-  const res = await fetch(`${API_BASE}/api/das`, {
+export function submitDas(data) {
+  return requestJson("/api/das", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
 // Burns 10 Techniques Catalog
-export async function fetchMethods() {
-  const res = await fetch(`${API_BASE}/api/methods`);
-  return res.json();
+export function fetchMethods() {
+  return requestJson("/api/methods");
 }
 
 // Clinical Audit / Verification
-export async function fetchVerifyAudit() {
-  const res = await fetch(`${API_BASE}/api/verify`);
-  return res.json();
+export function fetchVerifyAudit() {
+  return requestJson("/api/verify");
 }
 
 // Thought Quality Evaluation (David Burns' Refutation Checker)
-export async function evaluateThought(data) {
-  const res = await fetch(`${API_BASE}/api/evaluate-thought`, {
+export function evaluateThought(data) {
+  return requestJson("/api/evaluate-thought", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
-// Backup & Restore
-export async function fetchBackup() {
-  const res = await fetch(`${API_BASE}/api/backup`);
-  return res.json();
+// Backup, Restore & Reset
+export function fetchBackup() {
+  return requestJson("/api/backup");
 }
 
-export async function restoreBackup(data) {
-  const res = await fetch(`${API_BASE}/api/restore`, {
+export async function fetchMarkdownExport() {
+  const res = await fetch(`${API_BASE}/api/export/markdown`);
+  if (!res.ok) {
+    throw new Error(`Request failed (${res.status})`);
+  }
+  return res.text();
+}
+
+export function restoreBackup(data) {
+  return requestJson("/api/restore", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
-export async function triggerSync() {
-  const res = await fetch(`${API_BASE}/api/sync`, { method: "POST" });
-  return res.json();
+export function triggerSync() {
+  return requestJson("/api/sync", { method: "POST" });
 }
 
-export async function seedDemoData() {
-  const res = await fetch(`${API_BASE}/api/demo/seed`, { method: "POST" });
-  return res.json();
+export function clearAllData() {
+  return requestJson("/api/demo/clear", { method: "POST" });
 }
 
-export async function clearAllData() {
-  const res = await fetch(`${API_BASE}/api/demo/clear`, { method: "POST" });
-  return res.json();
+// Local Preferences & Persistent Git Credentials
+export function fetchLocalSettings() {
+  return requestJson("/api/settings/local");
+}
+
+export function saveLocalSettings(payload) {
+  return requestJson("/api/settings/local", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+// Markdown Notes Browser & Structured Data Editor
+export function fetchNotes() {
+  return requestJson("/api/notes");
+}
+
+export function fetchNote(filename) {
+  return requestJson(`/api/notes/${encodeURIComponent(filename)}`);
+}
+
+export function saveNote(filename, contentOrPayload) {
+  const body =
+    typeof contentOrPayload === "string"
+      ? { content: contentOrPayload, filename }
+      : { ...(contentOrPayload || {}), filename };
+  return requestJson(`/api/notes/${encodeURIComponent(filename)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function createNote(data) {
+  return requestJson("/api/notes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
+export function deleteNote(filename) {
+  return requestJson(`/api/notes/${encodeURIComponent(filename)}`, {
+    method: "DELETE",
+  });
+}
+
+// Multi-Method Sync (Config, Git, External Folder, LAN Peer Sync)
+export function fetchSyncConfig() {
+  return requestJson("/api/sync/config");
+}
+
+export function updateSyncConfig(config) {
+  return requestJson("/api/sync/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+  });
+}
+
+export function fetchSyncStatus() {
+  return requestJson("/api/sync/status");
+}
+
+export function runGitSync(data = {}) {
+  return requestJson("/api/sync/git", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
+export function runExternalSync(data = {}) {
+  return requestJson("/api/sync/external", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
+export function fetchLanStatus() {
+  return requestJson("/api/sync/lan/status");
+}
+
+export function fetchLanPeers() {
+  return requestJson("/api/sync/lan/peers");
+}
+
+export function toggleLanServer(enabled, port, token) {
+  return requestJson("/api/sync/lan/server", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled, port, token }),
+  });
+}
+
+export function syncLanPeer(data) {
+  return requestJson("/api/sync/lan/sync", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
 }

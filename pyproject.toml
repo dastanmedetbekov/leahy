@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "leahe"
-version = "1.0.0"
+version = "1.0.5"
 description = "Leahe: A terminal utility for CBT-based mood tracking, thought records, and statistics without emojis."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -18,6 +18,10 @@ dependencies = [
 leahe = "leahe.cli:main"
 leahy = "leahe.cli:main"
 mood = "leahe.cli:main"
+leahe-desktop = "leahe.desktop_app:main"
+
+[project.optional-dependencies]
+gui = ["PySide6>=6.6"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

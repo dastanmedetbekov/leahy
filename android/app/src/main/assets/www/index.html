@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Leahe — CBT Mood & Cognitive Restructuring</title>
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem("leahe_theme");
+          if (theme === "light") {
+            document.documentElement.classList.remove("dark");
+            document.documentElement.classList.add("light");
+          }
+          var lang = localStorage.getItem("leahe_lang");
+          if (lang === "ru" || lang === "en") {
+            document.documentElement.lang = lang;
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-AsMCuabW.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-D1PWl-UQ.css">
+  </head>
+  <body class="antialiased">
+    <div id="root"></div>
+  </body>
+</html>

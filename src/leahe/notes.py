@@ -16,8 +16,11 @@ from .models import (
     BehavioralExperiment,
     ExposureLadder,
     ExposureStep,
+    generate_uuid,
+    utc_now_iso,
+    normalize_utc_timestamp,
 )
-from .cbt_data import COGNITIVE_DISTORTIONS
+from .cbt_data import COGNITIVE_DISTORTIONS, normalize_distortion_code
 from .burns_methods import BURNS_METHODS
 
 
@@ -45,6 +48,25 @@ def ensure_notes_dir(notes_dir: Optional[Any] = None) -> Path:
         return fallback
 
 
+def write_text_atomic(file_path: Path, content: str) -> None:
+    """Atomically write UTF-8 text via temp file + fsync + os.replace."""
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_name = f".tmp.{file_path.name}.{os.getpid()}"
+    tmp_path = file_path.parent / tmp_name
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, file_path)
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
 def slugify(text: str, max_len: int = 40) -> str:
     """Create a safe filesystem-friendly slug from text."""
     if not text:
@@ -58,10 +80,14 @@ def entry_to_frontmatter_dict(entry: MoodEntry) -> Dict[str, Any]:
     """Convert MoodEntry metadata into a clean dictionary suitable for YAML frontmatter."""
     fm: Dict[str, Any] = {
         "id": entry.id,
+        "uuid": entry.uuid,
+        "updated_at": entry.updated_at,
         "timestamp": entry.timestamp,
         "type": entry.entry_type,
         "initial_mood": entry.initial_mood,
     }
+    if entry.device_id:
+        fm["device_id"] = entry.device_id
 
     if entry.final_mood is not None:
         fm["final_mood"] = entry.final_mood
@@ -153,8 +179,9 @@ def entry_to_markdown(entry: MoodEntry) -> str:
             "",
         ])
         for code in entry.distortions:
-            if code in COGNITIVE_DISTORTIONS:
-                d = COGNITIVE_DISTORTIONS[code]
+            norm_code = normalize_distortion_code(code)
+            if norm_code in COGNITIVE_DISTORTIONS:
+                d = COGNITIVE_DISTORTIONS[norm_code]
                 lines.append(f"- **{d.name}**: {d.summary}")
             else:
                 lines.append(f"- **{code}**")
@@ -256,9 +283,17 @@ def markdown_to_entry(content: str, filename: Optional[str] = None) -> MoodEntry
     fm, body = parse_markdown_with_frontmatter(content)
 
     entry_id = fm.get("id")
+    entry_uuid = fm.get("uuid")
+    updated_at = fm.get("updated_at")
+    device_id = fm.get("device_id")
+
     timestamp = fm.get("timestamp")
     if not timestamp:
         timestamp = datetime.now().isoformat()
+    elif isinstance(timestamp, datetime):
+        timestamp = timestamp.isoformat()
+    else:
+        timestamp = str(timestamp)
 
     entry_type = fm.get("type") or fm.get("entry_type") or "quick"
     initial_mood = int(fm.get("initial_mood") or fm.get("mood") or 5)
@@ -283,6 +318,7 @@ def markdown_to_entry(content: str, filename: Optional[str] = None) -> MoodEntry
     belief_final = int(fm["belief_final"]) if fm.get("belief_final") is not None else None
     action_plan = fm.get("action_plan") or fm.get("action")
     technique_used = fm.get("technique") or fm.get("technique_used")
+    technique_details = fm.get("technique_details")
     notes = fm.get("notes")
 
     # Extract sections from body if present
@@ -297,7 +333,6 @@ def markdown_to_entry(content: str, filename: Optional[str] = None) -> MoodEntry
                 sections[current_sec] = "\n".join(sec_lines).strip()
                 sec_lines = []
 
-            # Check if this is the level-1 document title: # Title
             if line.startswith("# ") and not line.startswith("## "):
                 top_title = line[2:].strip()
                 current_sec = "main"
@@ -361,7 +396,7 @@ def markdown_to_entry(content: str, filename: Optional[str] = None) -> MoodEntry
         if leftover:
             notes = leftover
 
-    return MoodEntry(
+    kwargs: Dict[str, Any] = dict(
         id=entry_id,
         timestamp=timestamp,
         entry_type=entry_type,
@@ -381,13 +416,22 @@ def markdown_to_entry(content: str, filename: Optional[str] = None) -> MoodEntry
         emotion_intensity_final=emotion_intensity_final,
         action_plan=action_plan,
         technique_used=technique_used,
+        technique_details=technique_details,
         tags=tags,
         notes=notes,
     )
+    if entry_uuid:
+        kwargs["uuid"] = str(entry_uuid)
+    if updated_at:
+        kwargs["updated_at"] = str(updated_at)
+    if device_id:
+        kwargs["device_id"] = str(device_id)
+
+    return MoodEntry(**kwargs)
 
 
 def get_note_filename(entry: MoodEntry) -> str:
-    """Generate a clean, standardized filename for an entry."""
+    """Generate a clean, standardized filename for an entry in local ~/Notes."""
     dt = entry.parsed_datetime
     date_prefix = dt.strftime("%Y-%m-%d")
     slug_text = entry.situation or entry.entry_type
@@ -396,19 +440,51 @@ def get_note_filename(entry: MoodEntry) -> str:
     return f"{date_prefix}-{slug}-{eid}.md"
 
 
+def get_sync_note_filename(entry: MoodEntry) -> str:
+    """Generate a globally unique filename YYYY-MM-DD-<slug>-<uuid8>.md for sync folders."""
+    dt = entry.parsed_datetime
+    date_prefix = dt.strftime("%Y-%m-%d")
+    slug_text = entry.situation or entry.entry_type
+    slug = slugify(slug_text, max_len=30)
+    uid8 = (entry.uuid or generate_uuid()).replace("-", "")[:8]
+    return f"{date_prefix}-{slug}-{uid8}.md"
+
+
 def save_note_file(entry: MoodEntry, notes_dir: Optional[Path] = None) -> Path:
-    """Save a MoodEntry as an individual Markdown file in the notes directory."""
+    """Save a MoodEntry as an individual Markdown file in the local notes directory."""
     folder = ensure_notes_dir(notes_dir)
     filename = get_note_filename(entry)
     file_path = folder / filename
     md_content = entry_to_markdown(entry)
-    file_path.write_text(md_content, encoding="utf-8")
+    write_text_atomic(file_path, md_content)
     return file_path
+
+
+def save_sync_note_file(entry: MoodEntry, sync_notes_dir: Path) -> Path:
+    """Save a MoodEntry into <sync_dir>/notes/ using YYYY-MM-DD-<slug>-<uuid8>.md."""
+    sync_notes_dir.mkdir(parents=True, exist_ok=True)
+    target_name = get_sync_note_filename(entry)
+    target_path = sync_notes_dir / target_name
+
+    # Remove any older file for the same uuid if slug/title changed
+    if entry.uuid:
+        for existing in sync_notes_dir.glob("*.md"):
+            if existing == target_path or ".sync-conflict-" in existing.name:
+                continue
+            try:
+                fm, _ = parse_markdown_with_frontmatter(existing.read_text(encoding="utf-8"))
+                if fm.get("uuid") == entry.uuid:
+                    existing.unlink()
+            except Exception:
+                continue
+
+    write_text_atomic(target_path, entry_to_markdown(entry))
+    return target_path
 
 
 def delete_note_file(entry_id: int, notes_dir: Optional[Path] = None) -> bool:
     """Delete the note file corresponding to an entry ID if it exists."""
-    folder = notes_dir or get_default_notes_dir()
+    folder = Path(notes_dir) if notes_dir else get_default_notes_dir()
     if not folder.exists():
         return False
 
@@ -424,14 +500,54 @@ def delete_note_file(entry_id: int, notes_dir: Optional[Path] = None) -> bool:
     return deleted
 
 
+def delete_note_by_uuid(
+    entry_uuid: str,
+    notes_dir: Optional[Path] = None,
+    entry_id: Optional[int] = None,
+) -> bool:
+    """Delete any markdown note file matching frontmatter uuid (or fallback entry_id)."""
+    folder = Path(notes_dir) if notes_dir else get_default_notes_dir()
+    if not folder.exists():
+        return False
+
+    deleted = False
+    uid8 = entry_uuid.replace("-", "")[:8] if entry_uuid else ""
+    for f in list(folder.glob("*.md")):
+        if ".sync-conflict-" in f.name:
+            continue
+        matched = False
+        try:
+            fm, _ = parse_markdown_with_frontmatter(f.read_text(encoding="utf-8"))
+            if entry_uuid and fm.get("uuid") == entry_uuid:
+                matched = True
+            elif entry_id is not None and fm.get("uuid") is None and fm.get("id") == entry_id:
+                matched = True
+        except Exception:
+            pass
+        if not matched and uid8 and f.name.endswith(f"-{uid8}.md"):
+            matched = True
+        if not matched and entry_id is not None and f.name.endswith(f"-{entry_id}.md"):
+            matched = True
+
+        if matched:
+            try:
+                f.unlink()
+                deleted = True
+            except OSError:
+                pass
+    return deleted
+
+
 def list_note_files(notes_dir: Optional[Path] = None) -> List[Tuple[Path, Dict[str, Any]]]:
     """List all markdown note files in the notes directory along with parsed frontmatter."""
-    folder = notes_dir or get_default_notes_dir()
+    folder = Path(notes_dir) if notes_dir else get_default_notes_dir()
     if not folder.exists():
         return []
 
     results = []
     for p in sorted(folder.glob("*.md"), reverse=True):
+        if ".sync-conflict-" in p.name:
+            continue
         try:
             content = p.read_text(encoding="utf-8")
             fm, _ = parse_markdown_with_frontmatter(content)
@@ -492,14 +608,7 @@ def convert_notes_to_yaml(
     output_path: Optional[Path] = None,
     single_file: bool = False,
 ) -> List[Path]:
-    """Convert Markdown notes from a file or folder into convenient YAML.
-
-    If source_path is a file, converts that file.
-    If source_path is a directory:
-      - If single_file is True (or output_path is a .yaml file), combines all notes into one YAML document.
-      - If output_path is a directory, writes individual .yaml files into that directory.
-      - Otherwise, writes .yaml files alongside the .md files.
-    """
+    """Convert Markdown notes from a file or folder into convenient YAML."""
     if source_path.is_file():
         dest = output_path if (output_path and not output_path.is_dir()) else source_path.with_suffix(".yaml")
         out = convert_md_file_to_yaml(source_path, dest)
@@ -509,7 +618,6 @@ def convert_notes_to_yaml(
     if not md_files:
         return []
 
-    # Check if user requested single-file output
     combine = single_file or (output_path is not None and output_path.suffix.lower() in [".yaml", ".yml"])
 
     if combine:
@@ -530,7 +638,6 @@ def convert_notes_to_yaml(
         out_file.write_text(yaml_text, encoding="utf-8")
         return [out_file]
 
-    # Multiple individual YAML files
     created_paths = []
     dest_dir = output_path if (output_path and output_path.is_dir()) else source_path
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -552,7 +659,6 @@ def convert_yaml_to_md(yaml_path: Path, out_dir: Optional[Path] = None) -> Path:
     data = yaml.safe_load(yaml_text) or {}
 
     if isinstance(data, list):
-        # List of entries
         dest_folder = out_dir or yaml_path.parent
         dest_folder.mkdir(parents=True, exist_ok=True)
         last_path = None
@@ -567,51 +673,149 @@ def convert_yaml_to_md(yaml_path: Path, out_dir: Optional[Path] = None) -> Path:
     return save_note_file(entry, folder)
 
 
-def sync_notes_with_db(db, notes_dir: Optional[Path] = None) -> Dict[str, int]:
-    """Two-way synchronization between SQLite database and Markdown notes in ~/Notes."""
-    folder = ensure_notes_dir(notes_dir)
-    stats = {"exported": 0, "imported": 0, "updated": 0}
+def sync_notes_with_db(
+    db,
+    notes_dir: Optional[Path] = None,
+    use_uuid_filenames: bool = False,
+) -> Dict[str, int]:
+    """Two-way synchronization between SQLite database and Markdown notes.
 
-    # 1. Export DB entries that do not have a note file in folder
+    Matches strictly by frontmatter uuid first (falling back to id only for legacy
+    .md files lacking uuid), removes .md files for deleted=1 tombstones, and
+    respects updated_at timestamps.
+    """
+    folder = ensure_notes_dir(notes_dir)
+    stats = {"exported": 0, "imported": 0, "updated": 0, "removed": 0}
+
     db_entries = db.get_all_entries()
-    existing_files = list(folder.glob("*.md"))
-    existing_ids = set()
+    entries_by_uuid: Dict[str, MoodEntry] = {e.uuid: e for e in db_entries if e.uuid}
+    entries_by_id: Dict[int, MoodEntry] = {e.id: e for e in db_entries if e.id is not None}
+
+    deleted_entry_uuids = set()
+    try:
+        for env in db.export_sync_records(entity_type="entry", include_deleted=True):
+            if env.get("deleted"):
+                deleted_entry_uuids.add(env["uuid"])
+    except Exception:
+        pass
+
+    deleted_task_uuids = set()
+    deleted_exp_uuids = set()
+    try:
+        for env in db.export_sync_records(entity_type="task", include_deleted=True):
+            if env.get("deleted"):
+                deleted_task_uuids.add(env["uuid"])
+        for env in db.export_sync_records(entity_type="experiment", include_deleted=True):
+            if env.get("deleted"):
+                deleted_exp_uuids.add(env["uuid"])
+    except Exception:
+        pass
+
+    existing_files = [p for p in sorted(folder.glob("*.md")) if ".sync-conflict-" not in p.name]
+    matched_entry_uuids = set()
 
     for p in existing_files:
         try:
             content = p.read_text(encoding="utf-8")
             fm, _ = parse_markdown_with_frontmatter(content)
-            if fm.get("id"):
-                existing_ids.add(int(fm["id"]))
-        except Exception:
-            pass
+            fm_type = fm.get("type") or fm.get("entry_type")
+            fm_uuid = fm.get("uuid")
+            fm_id = fm.get("id")
 
-    for entry in db_entries:
-        if entry.id not in existing_ids:
-            try:
-                save_note_file(entry, folder)
-                stats["exported"] += 1
-            except Exception:
-                pass
+            # Clean up deleted task / experiment markdown files if present
+            if fm_type == "pleasure_prediction":
+                if fm_uuid and fm_uuid in deleted_task_uuids:
+                    p.unlink()
+                    stats["removed"] += 1
+                continue
+            if fm_type == "behavioral_experiment":
+                if fm_uuid and fm_uuid in deleted_exp_uuids:
+                    p.unlink()
+                    stats["removed"] += 1
+                continue
 
-    # 2. Import or update any files from folder into DB
-    for p in existing_files:
-        try:
-            content = p.read_text(encoding="utf-8")
-            parsed_entry = markdown_to_entry(content, filename=p.name)
-            if parsed_entry.id is not None and parsed_entry.id in {e.id for e in db_entries}:
-                # Entry exists in DB, update if needed
-                db.update_entry(parsed_entry)
-                stats["updated"] += 1
-            elif parsed_entry.id is None:
-                # Brand new note created directly as a file in ~/Notes
+            # Tombstone check
+            if fm_uuid and fm_uuid in deleted_entry_uuids:
+                p.unlink()
+                stats["removed"] += 1
+                continue
+
+            db_entry: Optional[MoodEntry] = None
+            if fm_uuid:
+                db_entry = entries_by_uuid.get(str(fm_uuid))
+            elif fm_id is not None:
+                try:
+                    db_entry = entries_by_id.get(int(fm_id))
+                except (ValueError, TypeError):
+                    db_entry = None
+
+            if db_entry is not None:
+                matched_entry_uuids.add(db_entry.uuid)
+                fm_updated = fm.get("updated_at")
+                db_updated_norm = normalize_utc_timestamp(db_entry.updated_at)
+
+                if fm_updated:
+                    fm_updated_norm = normalize_utc_timestamp(str(fm_updated))
+                    if db_updated_norm > fm_updated_norm:
+                        # DB is newer -> update disk
+                        write_text_atomic(p, entry_to_markdown(db_entry))
+                        stats["exported"] += 1
+                        continue
+                    elif fm_updated_norm > db_updated_norm:
+                        # File is newer -> update DB
+                        parsed_entry = markdown_to_entry(content, filename=p.name)
+                        parsed_entry.id = db_entry.id
+                        parsed_entry.uuid = db_entry.uuid
+                        db.update_entry(parsed_entry)
+                        entries_by_uuid[db_entry.uuid] = parsed_entry
+                        stats["updated"] += 1
+                        continue
+
+                # Equal timestamps or missing updated_at in legacy file: check if content actually differs
+                expected_md = entry_to_markdown(db_entry)
+                if content.strip() != expected_md.strip():
+                    if not fm_uuid:
+                        # Legacy file lacked uuid; check if parsed fields differ from db_entry
+                        parsed_entry = markdown_to_entry(content, filename=p.name)
+                        parsed_entry.id = db_entry.id
+                        parsed_entry.uuid = db_entry.uuid
+                        db.update_entry(parsed_entry)
+                        entries_by_uuid[db_entry.uuid] = parsed_entry
+                        write_text_atomic(p, entry_to_markdown(parsed_entry))
+                        stats["updated"] += 1
+                    else:
+                        parsed_entry = markdown_to_entry(content, filename=p.name)
+                        parsed_entry.id = db_entry.id
+                        parsed_entry.uuid = db_entry.uuid
+                        db.update_entry(parsed_entry)
+                        entries_by_uuid[db_entry.uuid] = parsed_entry
+                        write_text_atomic(p, entry_to_markdown(parsed_entry))
+                        stats["updated"] += 1
+            elif fm_id is None and (not fm_uuid or fm_uuid not in deleted_entry_uuids):
+                # Brand new note created directly as a file
+                parsed_entry = markdown_to_entry(content, filename=p.name)
+                if fm_uuid:
+                    parsed_entry.uuid = str(fm_uuid)
                 new_id = db.save_entry(parsed_entry)
                 parsed_entry.id = new_id
-                # Update file with assigned ID
-                p.write_text(entry_to_markdown(parsed_entry), encoding="utf-8")
+                matched_entry_uuids.add(parsed_entry.uuid)
+                entries_by_uuid[parsed_entry.uuid] = parsed_entry
+                write_text_atomic(p, entry_to_markdown(parsed_entry))
                 stats["imported"] += 1
         except Exception:
             continue
+
+    # Export DB entries that do not have a note file in folder
+    for entry in db_entries:
+        if entry.uuid not in matched_entry_uuids:
+            try:
+                if use_uuid_filenames:
+                    save_sync_note_file(entry, folder)
+                else:
+                    save_note_file(entry, folder)
+                stats["exported"] += 1
+            except Exception:
+                pass
 
     return stats
 
@@ -620,6 +824,8 @@ def task_to_markdown(task: AntiProcrastinationTask) -> str:
     """Format an AntiProcrastinationTask as a Markdown document with YAML frontmatter."""
     fm: Dict[str, Any] = {
         "id": task.id,
+        "uuid": task.uuid,
+        "updated_at": task.updated_at,
         "timestamp": task.created_at,
         "type": "pleasure_prediction",
         "task_name": task.task_name,
@@ -692,13 +898,13 @@ def save_task_note_file(task: AntiProcrastinationTask, notes_dir: Optional[Path]
     filename = f"{dt_str}-pleasure-{slug}-{tid}.md"
     file_path = folder / filename
     md_content = task_to_markdown(task)
-    file_path.write_text(md_content, encoding="utf-8")
+    write_text_atomic(file_path, md_content)
     return file_path
 
 
 def delete_task_note_file(task_id: int, notes_dir: Optional[Path] = None) -> bool:
     """Delete the note file corresponding to a task ID if it exists."""
-    folder = notes_dir or get_default_notes_dir()
+    folder = Path(notes_dir) if notes_dir else get_default_notes_dir()
     if not folder.exists():
         return False
 
@@ -718,6 +924,8 @@ def experiment_to_markdown(exp: BehavioralExperiment) -> str:
     """Format a BehavioralExperiment as a Markdown document with YAML frontmatter."""
     fm: Dict[str, Any] = {
         "id": exp.id,
+        "uuid": exp.uuid,
+        "updated_at": exp.updated_at,
         "timestamp": exp.created_at,
         "type": "behavioral_experiment",
         "title": exp.title,
@@ -797,13 +1005,13 @@ def save_experiment_note_file(exp: BehavioralExperiment, notes_dir: Optional[Pat
     filename = f"{dt_str}-experiment-{slug}-{eid}.md"
     file_path = folder / filename
     md_content = experiment_to_markdown(exp)
-    file_path.write_text(md_content, encoding="utf-8")
+    write_text_atomic(file_path, md_content)
     return file_path
 
 
 def delete_experiment_note_file(exp_id: int, notes_dir: Optional[Path] = None) -> bool:
     """Delete the note file corresponding to an experiment ID if it exists."""
-    folder = notes_dir or get_default_notes_dir()
+    folder = Path(notes_dir) if notes_dir else get_default_notes_dir()
     if not folder.exists():
         return False
 
@@ -817,5 +1025,3 @@ def delete_experiment_note_file(exp_id: int, notes_dir: Optional[Path] = None) -
         except OSError:
             pass
     return deleted
-
-

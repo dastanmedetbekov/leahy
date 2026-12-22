@@ -215,6 +215,50 @@ COGNITIVE_DISTORTIONS: Dict[str, DistortionInfo] = {
     ),
 }
 
+_DISTORTION_ALIASES: Dict[str, str] = {
+    "personalization and blame": "personalization",
+}
+
+_DISTORTION_LOOKUP: Dict[str, str] = {}
+for _code, _info in COGNITIVE_DISTORTIONS.items():
+    _DISTORTION_LOOKUP[_code.lower()] = _code
+    _DISTORTION_LOOKUP[_info.name.lower()] = _code
+for _alias, _code in _DISTORTION_ALIASES.items():
+    _DISTORTION_LOOKUP[_alias] = _code
+
+
+def normalize_distortion_code(value: str) -> str:
+    """Normalize a distortion code or display name to its canonical code when known."""
+    cleaned = str(value or "").strip()
+    if not cleaned:
+        return ""
+    if cleaned in COGNITIVE_DISTORTIONS:
+        return cleaned
+    low = cleaned.lower()
+    if low in _DISTORTION_LOOKUP:
+        return _DISTORTION_LOOKUP[low]
+    return cleaned
+
+
+def distortion_match_variants(value: str) -> List[str]:
+    """Return deduplicated code/name variants to match stored distortion values."""
+    cleaned = str(value or "").strip()
+    if not cleaned:
+        return []
+    variants: List[str] = [cleaned]
+    code = normalize_distortion_code(cleaned)
+    if code and code not in variants:
+        variants.append(code)
+    info = COGNITIVE_DISTORTIONS.get(code)
+    if info and info.name not in variants:
+        variants.append(info.name)
+    for alias, target_code in _DISTORTION_ALIASES.items():
+        if target_code == code and alias.title() not in variants:
+            # Keep exact legacy casing used in demo data
+            if target_code == "personalization" and "Personalization and Blame" not in variants:
+                variants.append("Personalization and Blame")
+    return variants
+
 STANDARD_EMOTIONS: Dict[str, List[str]] = {
     "Anxiety / Fear": ["Anxious", "Worried", "Apprehensive", "Panicked", "Overwhelmed", "Nervous"],
     "Sadness / Depression": ["Sad", "Depressed", "Hopeless", "Lonely", "Grief-stricken", "Empty"],

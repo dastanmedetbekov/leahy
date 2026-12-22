@@ -1,8 +1,321 @@
 @import "tailwindcss";
 
+:root,
+html.dark {
+  /* Warm Matte Ink Paper */
+  --leahe-canvas: #161614;
+  --leahe-surface: #1D1D1A;
+  --leahe-recessed: #252420;
+  --leahe-surface-hover: #2E2D28;
+  --leahe-text: #F0EDE6;
+  --leahe-text-muted: #A39E93;
+  --leahe-text-subtle: #918C82;
+  --leahe-border: rgba(240, 237, 230, 0.09);
+  --leahe-border-strong: rgba(240, 237, 230, 0.17);
+
+  /* Tone A: Soft Sage */
+  --leahe-accent: #8AB3A1;
+  --leahe-accent-hover: #9BC1B0;
+  --leahe-accent-ink: #121714;
+  --leahe-accent-soft: rgba(138, 179, 161, 0.14);
+  --leahe-accent-border: rgba(138, 179, 161, 0.26);
+
+  /* Tone B: Warm Terracotta */
+  --leahe-warm: #D8947D;
+  --leahe-warm-hover: #E3A590;
+  --leahe-warm-ink: #1A120F;
+  --leahe-warm-soft: rgba(216, 148, 125, 0.14);
+  --leahe-warm-border: rgba(216, 148, 125, 0.26);
+
+  /* Flat Editorial Elevation */
+  --leahe-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.22);
+  --leahe-shadow-elevated: 0 12px 32px -8px rgba(0, 0, 0, 0.42);
+  --leahe-scrim: rgba(12, 12, 10, 0.72);
+  color-scheme: dark;
+}
+
+html.light {
+  /* Warm Editorial Paper */
+  --leahe-canvas: #FAF8F4;
+  --leahe-surface: #FFFFFF;
+  --leahe-recessed: #F2EFE9;
+  --leahe-surface-hover: #EAE5DC;
+  --leahe-text: #1F2421;
+  --leahe-text-muted: #5F6762;
+  --leahe-text-subtle: #676F6A;
+  --leahe-border: rgba(31, 36, 33, 0.09);
+  --leahe-border-strong: rgba(31, 36, 33, 0.18);
+
+  /* Tone A: Soft Sage (AA-accessible on paper) */
+  --leahe-accent: #3F6657;
+  --leahe-accent-hover: #335447;
+  --leahe-accent-ink: #FFFFFF;
+  --leahe-accent-soft: #E7F0EC;
+  --leahe-accent-border: rgba(63, 102, 87, 0.25);
+
+  /* Tone B: Warm Terracotta (AA-accessible on paper) */
+  --leahe-warm: #9D4D37;
+  --leahe-warm-hover: #873F2C;
+  --leahe-warm-ink: #FFFFFF;
+  --leahe-warm-soft: #F6E9E4;
+  --leahe-warm-border: rgba(181, 98, 74, 0.25);
+
+  /* Flat Editorial Elevation */
+  --leahe-shadow-card: 0 1px 2px rgba(31, 36, 33, 0.04);
+  --leahe-shadow-elevated: 0 12px 30px -8px rgba(31, 36, 33, 0.12);
+  --leahe-scrim: rgba(31, 36, 33, 0.36);
+  color-scheme: light;
+}
+
 @layer base {
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  html,
+  body,
+  #root {
+    height: 100%;
+    max-width: 100%;
+    background-color: var(--leahe-canvas);
+    color: var(--leahe-text);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.65;
+    overflow-x: hidden;
+  }
+
+  ::selection {
+    background-color: var(--leahe-accent);
+    color: var(--leahe-accent-ink);
+  }
+}
+
+/* Editorial Serif Typography (Offline system stack) */
+.leahe-serif {
+  font-family: "Iowan Old Style", "Palatino Linotype", "Charter", "Georgia", "Liberation Serif", serif;
+  letter-spacing: -0.01em;
+}
+
+/* Semantic surface classes respecting dark & light tokens */
+.leahe-canvas {
+  background-color: var(--leahe-canvas);
+  color: var(--leahe-text);
+}
+
+.leahe-surface {
+  background-color: var(--leahe-surface);
+  border-color: var(--leahe-border);
+}
+
+.leahe-recessed {
+  background-color: var(--leahe-recessed);
+  border-color: var(--leahe-border);
+}
+
+.leahe-border {
+  border-color: var(--leahe-border);
+}
+
+@utility leahe-text {
+  color: var(--leahe-text);
+}
+
+@utility leahe-muted {
+  color: var(--leahe-text-muted);
+}
+
+.leahe-subtle {
+  color: var(--leahe-text-subtle);
+}
+
+/* Crisp Editorial Paper Card & Surface Tokens */
+.leahe-card {
+  background-color: var(--leahe-surface);
+  border-radius: 1rem;
+  box-shadow: var(--leahe-shadow-card);
+  border: 1px solid var(--leahe-border);
+}
+
+.leahe-card-elevated {
+  background-color: var(--leahe-surface);
+  border-radius: 1.25rem;
+  box-shadow: var(--leahe-shadow-elevated);
+  border: 1px solid var(--leahe-border);
+}
+
+.leahe-card-recessed {
+  background-color: var(--leahe-recessed);
+  border-radius: 0.875rem;
+  border: 1px solid var(--leahe-border);
+}
+
+/* Strict 2-Muted-Accent Helpers */
+.leahe-sage-text {
+  color: var(--leahe-accent);
+}
+
+.leahe-warm-text {
+  color: var(--leahe-warm);
+}
+
+.leahe-pill-sage {
+  background-color: var(--leahe-accent-soft);
+  color: var(--leahe-accent);
+  border: 1px solid var(--leahe-accent-border);
+}
+
+.leahe-pill-warm {
+  background-color: var(--leahe-warm-soft);
+  color: var(--leahe-warm);
+  border: 1px solid var(--leahe-warm-border);
+}
+
+.leahe-btn-primary {
+  background-color: var(--leahe-accent);
+  color: var(--leahe-accent-ink);
+  transition: background-color 150ms ease, transform 120ms ease, opacity 150ms ease;
+}
+
+.leahe-btn-primary:hover:not(:disabled) {
+  background-color: var(--leahe-accent-hover);
+}
+
+.leahe-btn-warm {
+  background-color: var(--leahe-warm);
+  color: var(--leahe-warm-ink);
+  transition: background-color 150ms ease, transform 120ms ease, opacity 150ms ease;
+}
+
+.leahe-btn-warm:hover:not(:disabled) {
+  background-color: var(--leahe-warm-hover);
+}
+
+.leahe-btn-secondary {
+  background-color: transparent;
+  color: var(--leahe-text);
+  border: 1px solid var(--leahe-border-strong);
+  transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+}
+
+.leahe-btn-secondary:hover:not(:disabled) {
+  background-color: var(--leahe-recessed);
+}
+
+.leahe-input {
+  background-color: var(--leahe-surface);
+  color: var(--leahe-text);
+  border: 1px solid var(--leahe-border-strong);
+  border-radius: 0.75rem;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.leahe-input:focus {
+  outline: none;
+  border-color: var(--leahe-accent);
+  box-shadow: 0 0 0 3px var(--leahe-accent-soft);
+}
+
+.leahe-input-error {
+  border-color: var(--leahe-warm) !important;
+  box-shadow: 0 0 0 3px var(--leahe-warm-soft);
+}
+
+/* Quiet Thin Paper Range Sliders */
+.leahe-range-sage,
+.leahe-range-warm {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.leahe-range-sage {
+  accent-color: var(--leahe-accent);
+}
+
+.leahe-range-warm {
+  accent-color: var(--leahe-warm);
+}
+
+.leahe-range-sage::-webkit-slider-runnable-track,
+.leahe-range-warm::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--leahe-border-strong);
+}
+
+.leahe-range-sage::-webkit-slider-thumb,
+.leahe-range-warm::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  margin-top: -6px;
+  border: 2px solid var(--leahe-surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+.leahe-range-sage::-webkit-slider-thumb {
+  background: var(--leahe-accent);
+}
+
+.leahe-range-warm::-webkit-slider-thumb {
+  background: var(--leahe-warm);
+}
+
+.leahe-range-sage::-moz-range-track,
+.leahe-range-warm::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--leahe-border-strong);
+}
+
+.leahe-range-sage::-moz-range-thumb,
+.leahe-range-warm::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  border: 2px solid var(--leahe-surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+.leahe-range-sage::-moz-range-thumb {
+  background: var(--leahe-accent);
+}
+
+.leahe-range-warm::-moz-range-thumb {
+  background: var(--leahe-warm);
+}
+
+/* Native accessible checkboxes tinted to the 2-pastel palette */
+.leahe-checkbox-sage {
+  accent-color: var(--leahe-accent);
+  cursor: pointer;
+}
+
+.leahe-checkbox-warm {
+  accent-color: var(--leahe-warm);
+  cursor: pointer;
+}
+
+/* Safe area helpers */
+.leahe-safe-top {
+  padding-top: var(--leahe-inset-top, env(safe-area-inset-top, 0px));
+}
+
+.leahe-safe-bottom {
+  padding-bottom: var(--leahe-inset-bottom, env(safe-area-inset-bottom, 0px));
+}
+
+.leahe-safe-sheet-bottom {
+  padding-bottom: calc(1.5rem + var(--leahe-inset-bottom, env(safe-area-inset-bottom, 0px)));
+}
+
+.leahe-main-scroll {
+  padding-bottom: calc(6rem + var(--leahe-inset-bottom, env(safe-area-inset-bottom, 0px)) + var(--leahe-ime-bottom, 0px));
+}
+
+@media (min-width: 1024px) {
+  .leahe-main-scroll {
+    padding-bottom: 2.5rem;
   }
 }
 
@@ -13,16 +326,16 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #09090b;
+  background: var(--leahe-canvas);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27272a;
-  border-radius: 3px;
+  background: var(--leahe-border-strong);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: var(--leahe-text-subtle);
 }
 
 @keyframes fadeIn {
@@ -45,10 +358,25 @@
   }
 }
 
-.animate-fadeIn {
+@keyframes slideUp {
+  from {
+    transform: translateY(100%);
+    opacity: 0.7;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-fade-in {
   animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-.animate-slideLeft {
+.animate-slide-left {
   animation: slideLeft 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-slide-up {
+  animation: slideUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }

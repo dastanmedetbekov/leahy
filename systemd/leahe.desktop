@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Leahe
+GenericName=CBT & Self-Help Journal
+Comment=Standalone cognitive behavioral therapy and mood tracking desktop application
+Exec=leahe-desktop
+Terminal=false
+Categories=Utility;Health;Science;
+Keywords=cbt;therapy;mood;journal;mental-health;
+StartupWMClass=leahe

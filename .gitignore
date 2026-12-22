@@ -77,3 +77,12 @@ gui/node_modules/
 gui/dist/
 gui/src-tauri/target/
 
+# Android / Gradle build outputs & local config
+android/.gradle/
+android/.kotlin/
+android/app/build/
+android/build/
+android/local.properties
+*.apk
+*.aab
+

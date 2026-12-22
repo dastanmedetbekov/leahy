@@ -8,7 +8,7 @@ import yaml
 from pathlib import Path
 from typing import List
 from .models import MoodEntry
-from .cbt_data import COGNITIVE_DISTORTIONS
+from .cbt_data import COGNITIVE_DISTORTIONS, normalize_distortion_code
 from .burns_methods import BURNS_METHODS
 
 def export_to_yaml(entries: List[MoodEntry], file_path: Path) -> None:
@@ -89,7 +89,7 @@ def export_to_json(entries: List[MoodEntry], file_path: Path) -> None:
         })
     file_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
-def export_to_markdown(entries: List[MoodEntry], file_path: Path) -> None:
+def render_entries_markdown(entries: List[MoodEntry]) -> str:
     lines = [
         "# CBT Mood & Thought Records Export",
         "",
@@ -119,7 +119,10 @@ def export_to_markdown(entries: List[MoodEntry], file_path: Path) -> None:
             lines.append(f"- **Automatic Negative Thought (NAT):** \"{e.automatic_thought or 'N/A'}\" (Belief: {e.belief_initial}%)")
 
             if e.distortions:
-                d_names = [f"{COGNITIVE_DISTORTIONS[d].name}" if d in COGNITIVE_DISTORTIONS else d for d in e.distortions]
+                d_names = []
+                for d in e.distortions:
+                    code = normalize_distortion_code(d)
+                    d_names.append(COGNITIVE_DISTORTIONS[code].name if code in COGNITIVE_DISTORTIONS else d)
                 lines.append(f"- **Cognitive Distortions Identified:** {', '.join(d_names)}")
 
             if e.evidence_for:
@@ -145,4 +148,8 @@ def export_to_markdown(entries: List[MoodEntry], file_path: Path) -> None:
         lines.append("---")
         lines.append("")
 
-    file_path.write_text("\n".join(lines), encoding="utf-8")
+    return "\n".join(lines)
+
+
+def export_to_markdown(entries: List[MoodEntry], file_path: Path) -> None:
+    file_path.write_text(render_entries_markdown(entries), encoding="utf-8")

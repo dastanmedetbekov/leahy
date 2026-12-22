@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional, Tuple
 
 from .models import MoodEntry, BehavioralExperiment
-from .cbt_data import COGNITIVE_DISTORTIONS
+from .cbt_data import COGNITIVE_DISTORTIONS, normalize_distortion_code
 from .burns_methods import BURNS_METHODS
 
 def calculate_summary_stats(entries: List[MoodEntry]) -> Dict[str, Any]:
@@ -75,8 +75,11 @@ def calculate_summary_stats(entries: List[MoodEntry]) -> Dict[str, Any]:
     distortion_moods = defaultdict(list)
     for e in cbt_entries:
         for d in e.distortions:
-            all_distortions.append(d)
-            distortion_moods[d].append(e.initial_mood)
+            code = normalize_distortion_code(d)
+            if not code:
+                continue
+            all_distortions.append(code)
+            distortion_moods[code].append(e.initial_mood)
 
     distortion_counts = Counter(all_distortions)
     distortion_stats = []
@@ -158,7 +161,8 @@ def calculate_summary_stats(entries: List[MoodEntry]) -> Dict[str, Any]:
     tag_stats = []
     for tag_name, count in tag_counts.most_common(10):
         avg_t_mood = sum(tag_moods[tag_name]) / len(tag_moods[tag_name])
-        top_d_code = Counter(tag_distortions[tag_name]).most_common(1)
+        normalized_tag_dists = [normalize_distortion_code(d) for d in tag_distortions[tag_name]]
+        top_d_code = Counter(normalized_tag_dists).most_common(1)
         top_d_name = COGNITIVE_DISTORTIONS[top_d_code[0][0]].name if (top_d_code and top_d_code[0][0] in COGNITIVE_DISTORTIONS) else "None"
         tag_stats.append({
             "tag": tag_name,
@@ -181,7 +185,7 @@ def calculate_summary_stats(entries: List[MoodEntry]) -> Dict[str, Any]:
 
     for e in entries:
         dt = e.parsed_datetime
-        day_name = dt.strftime("%A")
+        day_name = days_order[dt.weekday()]
         day_moods[day_name].append(e.initial_mood)
 
         hour = dt.hour
